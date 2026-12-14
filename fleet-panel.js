@@ -1,6 +1,4 @@
-// billy 12-13: this 5-tab page moved to PVCPC-ORG's own address, so its sign-in can't be read by other pages on
-// pvcpc.github.io (the public map lives there); the old address forwards here, path, query and hash kept.
-if (location.hostname === 'pvcpc.github.io') location.replace('https://pvcpc-org.github.io' + location.pathname + location.search + location.hash);
+// The board's own address is pvcpc-org.github.io (12-13); the old pvcpc.github.io copy is gone, with no forward (billy).
 // LSC4 "Your fleet" for the progress map: Sign in with GitHub, then your own lsc4-fleet board, full screen, the way the
 // fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Pull requests, Usage and limits,
 // Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
@@ -26,11 +24,12 @@ if (location.hostname === 'pvcpc.github.io') location.replace('https://pvcpc-org
 'use strict';
 // the map's own address: the board signs in and keeps a sign-in only there (every page on one origin can read what another
 // keeps, and pvcpc.github.io is shared by every Pages site of that account), or on the local preview. One setting, like
-// the Worker's ORIGINS and the PC app's map_url.
+// the Worker's ORIGINS and MAP and the PC app's map_url.
 const HOME = 'https://pvcpc-org.github.io', PREVIEW = 'http://127.0.0.1:8790', HOMES = [HOME, PREVIEW];
-// The PC app and sign-in open later (billy, 12-13): till then the Fleet tab is the signed-out preview only, with "coming
-// soon" in place of the download and the GitHub sign-in, and no sign-in is read or kept. false turns both on as they were.
-const SOON = true;
+// Two switches (12-13): true shows "coming soon" in its place. SOON_SIGNIN: no GitHub sign-in, so the Fleet tab is the
+// signed-out preview only and no sign-in is read or kept. SOON_DL: no download link; whoever already runs the PC app from
+// its GitHub repo can still sign in and pair it.
+const SOON_SIGNIN = false, SOON_DL = true;
 // the sign-in Worker; the local preview has its own, with its own key, so neither takes the other's sign-ins
 const API = location.origin === PREVIEW ? 'https://lsc4-signin-preview.billy-60b.workers.dev' : 'https://lsc4-signin.billy-60b.workers.dev';
 const HERE = document.currentScript.src;
@@ -41,7 +40,7 @@ const POLL = 15;   // seconds between reads while the board is open (its PC post
 // ---- session: /callback sends people back with #lsc4-session=<token>&n=<the one-time value this page kept when it sent
 //      them to sign in>. The token is taken only with that value, so a link can't sign this browser in as someone else,
 //      and it never replaces another account's sign-in without asking. It comes out of the address bar either way. ----
-const hash = location.hash, back = /^#lsc4-session=([\w.-]+)(?:&n=([\w-]+))?$/.exec(hash), homed = !SOON && HOMES.includes(location.origin);
+const hash = location.hash, back = /^#lsc4-session=([\w.-]+)(?:&n=([\w-]+))?$/.exec(hash), homed = !SOON_SIGNIN && HOMES.includes(location.origin);
 const claims = t => {   // only to show the login and drop an expired token; the Worker checks the signature
   try { const o = JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); return o.exp * 1000 > Date.now() && Number.isInteger(o.uid) ? o : null; } catch { return null; }
 };
@@ -95,7 +94,7 @@ const billLink = u => link(u, 'https://dev.meta.ai/');   // a provider's billing
 const band = r => r >= 0.85 ? 'hi' : r >= 0.6 ? 'mid' : 'lo';
 const pct = r => Math.round(r * 100) + '%';
 const days = t => (Date.now() - ms(t)) / 86400000;
-const EVERY = { me: 300, agents: 5, fleet: 3, feed: 60, prs: 60, usage: 60, mycpp: 1800, near: 600 };
+const EVERY = { me: 300, agents: 5, fleet: 3, feed: 60, prs: 60, usage: 60, mycpp: 1800, near: 600, sizes: 300 };
 const REPO = { cpp: 'C++', rust: 'Rust' };
 // the portal's provider logos (portal/*.svg), by file name, as data: URLs
 const LOGOS = { "claude-code.svg": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+DQogIDx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+DQogIDxwYXRoIGNsaXAtcnVsZT0iZXZlbm9kZCINCiAgICAgICAgZD0iTTIwLjk5OCAxMC45NDlIMjR2My4xMDJoLTN2My4wMjhoLTEuNDg3VjIwSDE4di0yLjkyMWgtMS40ODdWMjBIMTV2LTIuOTIxSDlWMjBINy40ODh2LTIuOTIxSDZWMjBINC40ODd2LTIuOTIxSDNWMTQuMDVIMFYxMC45NWgzVjVoMTcuOTk4djUuOTQ5ek02IDEwLjk0OWgxLjQ4OFY4LjEwMkg2djIuODQ3em0xMC41MSAwSDE4VjguMTAyaC0xLjQ5djIuODQ3eiINCiAgICAgICAgZmlsbD0iI0Q5Nzc1NyINCiAgICAgICAgZmlsbC1ydWxlPSJldmVub2RkIiAvPg0KPC9zdmc+", "openai.svg": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE4MC41IDE4MC41IDM1NC42NzQgMzU0LjY3NCI+PHBhdGggZD0iTTUwOC43NDkgMzE3LjM5OWM4LjAyOC0zMC4wODUuMjQyLTYzLjUxNS0yMy4zNi04Ny4xMTctMjMuNjAxLTIzLjYwMS01Ny4wMjktMzEuMzg3LTg3LjExNi0yMy4zNTktMjIuMDQyLTIxLjk5NS01NC44ODMtMzEuOTY3LTg3LjEyNS0yMy4zMjctMzIuMjQyIDguNjM4LTU1LjY5OCAzMy42OTYtNjMuNzg4IDYzLjc2NS0zMC4wNjkgOC4wOS01NS4xMjcgMzEuNTQ5LTYzLjc2NSA2My43ODgtOC42MzggMzIuMjQyIDEuMzMyIDY1LjA4MyAyMy4zMjkgODcuMTI1LTguMDI4IDMwLjA4NS0uMjQxIDYzLjUxNSAyMy4zNiA4Ny4xMTcgMjMuNjAxIDIzLjYwMSA1Ny4wMjkgMzEuMzg4IDg3LjExNyAyMy4zNTkgMjIuMDQxIDIxLjk5NSA1NC44ODUgMzEuOTY3IDg3LjEyNCAyMy4zMjkgMzIuMjQyLTguNjM4IDU1LjY5OC0zMy42OTUgNjMuNzg4LTYzLjc2NCAzMC4wNy04LjA5MSA1NS4xMjctMzEuNTQ5IDYzLjc2NS02My43ODlzLTEuMzMxLTY1LjA4My0yMy4zMjktODcuMTI0em0tMzcuODUtNzIuNjIzYzE1Ljk5MyAxNS45OTQgMjIuNTg5IDM3LjgyNSAxOS43ODggNTguNjM2bC03NS4xMS00My4zNjZhMTAuMjMgMTAuMjMgMCAwIDAtMTAuMjMyIDBsLTg3Ljk0NCA1MC43NzR2LTMzLjI5NGE2LjU5IDYuNTkgMCAwIDEgMy4yNzUtNS42ODlsNjYuOTY4LTM4LjY2M2MyNi41MzQtMTQuODIxIDYwLjcwMi0xMC45NTEgODMuMjU3IDExLjYwMnptLTExMy4wNjIgNjYuMzY4IDQwLjQzOCAyMy4zNDd2NDYuNjk0bC00MC40MzggMjMuMzQ3LTQwLjQzOS0yMy4zNDd2LTQ2LjY5NHptLTkzLjA2MS00MS40NTFjLjQzMS0zMC4zODggMjAuODY4LTU4LjA0NCA1MS42NzctNjYuMyAyMS44NDctNS44NTMgNDQuMDUyLS42NDkgNjAuNjc0IDEyLjE4bC03NS4xMTMgNDMuMzY0YTEwLjIzIDEwLjIzIDAgMCAwLTUuMTE2IDguODYxdjEwMS41NDhsLTI4LjgzMy0xNi42NDdhNi41OSA2LjU5IDAgMCAxLTMuMjg5LTUuNjgydi03Ny4zMjZ6bS02MS4zODUgNDYuNzYxYzUuODUzLTIxLjg0NiAyMS40NjMtMzguNDc2IDQwLjg4NS00Ni40NTV2ODYuNzMxYzAgMy42NTQgMS45NSA3LjAzMyA1LjExNiA4Ljg2MWw4Ny45NDUgNTAuNzc0LTI4LjgzNCAxNi42NDhhNi41OSA2LjU5IDAgMCAxLTYuNTY0LjAwN2wtNjYuOTY4LTM4LjY2M2MtMjYuMTAzLTE1LjU2OC0zOS44MzMtNDcuMDk2LTMxLjU4LTc3LjkwM00yNDQuNzc1IDQ3MC45Yy0xNS45OTQtMTUuOTk0LTIyLjU4OS0zNy44MjUtMTkuNzg5LTU4LjYzNmw3NS4xMSA0My4zNjZhMTAuMjQgMTAuMjQgMCAwIDAgMTAuMjMyIDBsODcuOTQ1LTUwLjc3NHYzMy4yOTNhNi41OSA2LjU5IDAgMCAxLTMuMjc2IDUuNjlsLTY2Ljk2OCAzOC42NjNjLTI2LjUzNCAxNC44Mi02MC43MDIgMTAuOTUtODMuMjU3LTExLjYwMnptMjA2LjEyMi0yNC45MThjLS40MzEgMzAuMzg5LTIwLjg2OCA1OC4wNDUtNTEuNjc3IDY2LjMwMS0yMS44NDcgNS44NTMtNDQuMDUyLjY0OS02MC42NzMtMTIuMTgxbDc1LjExMi00My4zNjRhMTAuMjMgMTAuMjMgMCAwIDAgNS4xMTYtOC44NjFWMzQ2LjMyOWwyOC44MzQgMTYuNjQ4YTYuNTkgNi41OSAwIDAgMSAzLjI4OCA1LjY4MnY3Ny4zMjZ6bTYxLjM4NS00Ni43NjFjLTUuODUzIDIxLjg0Ny0yMS40NjMgMzguNDc2LTQwLjg4NSA0Ni40NTV2LTg2LjczYTEwLjIzIDEwLjIzIDAgMCAwLTUuMTE2LTguODYxbC04Ny45NDUtNTAuNzc0IDI4LjgzNC0xNi42NDhhNi41OSA2LjU5IDAgMCAxIDYuNTY0LS4wMDhsNjYuOTY4IDM4LjY2M2MyNi4xMDMgMTUuNTY5IDM5LjgzNCA0Ny4wOTcgMzEuNTggNzcuOTAzIi8+PC9zdmc+", "meta.svg": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTcxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNzEiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeDE9IjEzLjg3OCUiIHgyPSI4OS4xNDQlIiB5MT0iNTUuOTM0JSIgeTI9IjU4LjY5NCUiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiMwMDY0RTEiLz48c3RvcCBvZmZzZXQ9IjQwJSIgc3RvcC1jb2xvcj0iIzAwNjRFMSIvPjxzdG9wIG9mZnNldD0iODMlIiBzdG9wLWNvbG9yPSIjMDA3M0VFIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMDA4MkZCIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgxPSI1NC4zMTUlIiB4Mj0iNTQuMzE1JSIgeTE9IjgyLjc4MiUiIHkyPSIzOS4zMDclIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMDA4MkZCIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMDA2NEUwIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZmlsbD0iIzAwODFGQiIgZD0iTTI3LjY1MSAxMTIuMTM2YzAgOS43NzUgMi4xNDYgMTcuMjggNC45NSAyMS44MiAzLjY3NyA1Ljk0NyA5LjE2IDguNDY2IDE0Ljc1MSA4LjQ2NiA3LjIxMSAwIDEzLjgwOC0xLjc5IDI2LjUyLTE5LjM3MiAxMC4xODUtMTQuMDkyIDIyLjE4Ni0zMy44NzQgMzAuMjYtNDYuMjc1bDEzLjY3NS0yMS4wMWM5LjQ5OS0xNC41OTEgMjAuNDkzLTMwLjgxMSAzMy4xLTQxLjgwNkMxNjEuMTk2IDQuOTg1IDE3Mi4yOTggMCAxODMuNDcgMGMxOC43NTggMCAzNi42MjUgMTAuODcgNTAuMyAzMS4yNTdDMjQ4LjczNSA1My41ODQgMjU2IDgxLjcwNyAyNTYgMTEwLjcyOWMwIDE3LjI1My0zLjQgMjkuOTMtOS4xODcgMzkuOTQ2LTUuNTkxIDkuNjg2LTE2LjQ4OCAxOS4zNjMtMzQuODE4IDE5LjM2M3YtMjcuNjE2YzE1LjY5NSAwIDE5LjYxMi0xNC40MjIgMTkuNjEyLTMwLjkyNyAwLTIzLjUyLTUuNDg0LTQ5LjYyMy0xNy41NjQtNjguMjczLTguNTc0LTEzLjIzLTE5LjY4NC0yMS4zMTMtMzEuOTA3LTIxLjMxMy0xMy4yMiAwLTIzLjg1OSA5Ljk3LTM1LjgxNSAyNy43NS02LjM1NiA5LjQ0NS0xMi44ODIgMjAuOTU2LTIwLjIwOCAzMy45NDRsLTguMDY2IDE0LjI4OWMtMTYuMjAzIDI4LjcyOC0yMC4zMDcgMzUuMjcxLTI4LjQwOCA0Ni4wNy0xNC4yIDE4LjkxLTI2LjMyNCAyNi4wNzYtNDIuMjg3IDI2LjA3Ni0xOC45MzUgMC0zMC45MS04LjItMzguMzI1LTIwLjU1NkMyLjk3MyAxMzkuNDEzIDAgMTI2LjIwMiAwIDExMS4xNDhsMjcuNjUxLjk4OFoiLz48cGF0aCBmaWxsPSJ1cmwoI2EpIiBkPSJNMjEuODAyIDMzLjIwNkMzNC40OCAxMy42NjYgNTIuNzc0IDAgNzMuNzU3IDAgODUuOTEgMCA5Ny45OSAzLjU5NyAxMTAuNjA1IDEzLjg5N2MxMy43OTggMTEuMjYxIDI4LjUwNSAyOS44MDUgNDYuODUzIDYwLjM2OGw2LjU4IDEwLjk2N2MxNS44ODEgMjYuNDU5IDI0LjkxNyA0MC4wNyAzMC4yMDUgNDYuNDkgNi44MDIgOC4yNDMgMTEuNTY1IDEwLjcgMTcuNzUyIDEwLjcgMTUuNjk1IDAgMTkuNjEyLTE0LjQyMiAxOS42MTItMzAuOTI3bDI0LjM5My0uNzY2YzAgMTcuMjUzLTMuNCAyOS45My05LjE4NyAzOS45NDYtNS41OTEgOS42ODYtMTYuNDg4IDE5LjM2My0zNC44MTggMTkuMzYzLTExLjM5NSAwLTIxLjQ5LTIuNDc1LTMyLjY1NC0xMy4wMDctOC41ODItOC4wODMtMTguNjE1LTIyLjQ0My0yNi4zMzQtMzUuMzUybC0yMi45Ni0zOC4zNTJDMTE4LjUyOCA2NC4wOCAxMDcuOTYgNDkuNzMgMTAxLjg0NSA0My4yM2MtNi41NzgtNi45ODgtMTUuMDM2LTE1LjQyOC0yOC41MzItMTUuNDI4LTEwLjkyMyAwLTIwLjIgNy42NjYtMjcuOTYzIDE5LjM5TDIxLjgwMiAzMy4yMDZaIi8+PHBhdGggZmlsbD0idXJsKCNiKSIgZD0iTTczLjMxMiAyNy44MDJjLTEwLjkyMyAwLTIwLjIgNy42NjYtMjcuOTYzIDE5LjM5LTEwLjk3NiAxNi41NjgtMTcuNjk4IDQxLjI0NS0xNy42OTggNjQuOTQ0IDAgOS43NzUgMi4xNDYgMTcuMjggNC45NSAyMS44Mkw5LjAyNyAxNDkuNDgyQzIuOTczIDEzOS40MTMgMCAxMjYuMjAyIDAgMTExLjE0OCAwIDgzLjc3MiA3LjUxNCA1NS4yNCAyMS44MDIgMzMuMjA2IDM0LjQ4IDEzLjY2NiA1Mi43NzQgMCA3My43NTcgMGwtLjQ0NSAyNy44MDJaIi8+PC9zdmc+", "amazon-badge.svg": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPg0KICAgPGNpcmNsZSBjeD0iNTEyIiBjeT0iNTEyIiByPSI1MTIiIHN0eWxlPSJmaWxsOiNmOTAiLz4NCiAgIDxwYXRoIGQ9Ik0yNTYuOSA2NDAuNWMxLjUtMi41IDQtMi42IDcuNC0uNSA3Ny42IDQ1IDE2Mi4xIDY3LjYgMjUzLjMgNjcuNiA2MC45IDAgMTIxLTExLjQgMTgwLjMtMzRsNi43LTNjMi45LTEuMyA1LTIuMSA2LjMtMi44IDQuOC0xLjkgOC4zLTEgMTEuMiAyLjggMi42IDMuNyAxLjkgNy4yLTIuNiAxMC4yLTUuNSA0LjEtMTIuOCA4LjgtMjEuNSAxNC0yNi41IDE1LjktNTYuMyAyOC4xLTg5LjMgMzYuOC0zMi43IDguNy02NSAxMy05Ni40IDEzLTQ4LjMgMC05NC4xLTguNS0xMzcuMy0yNS4zLTQzLjEtMTYuOS04MS41LTQwLjgtMTE1LjktNzEuNS0yLjEtMS42LTMuMi0zLjItMy4yLTQuNyAwLTEgLjQtMS45IDEuMS0yLjhsLS4xLjJ6bTE0MC4yLTEzMi43YzAtMjEuNCA1LjMtMzkuOCAxNS45LTU1IDEwLjYtMTUuMiAyNS0yNi43IDQzLjUtMzQuNSAxNy03LjEgMzcuNS0xMi4zIDYyLjEtMTUuNCA4LjMtMSAyMi0yLjIgNDEtMy43di03LjljMC0xOS44LTIuMi0zMy4zLTYuNC00MC02LjQtOS4yLTE2LjYtMTMuOS0zMC43LTEzLjloLTMuOWMtMTAuMiAxLTE5LjEgNC4yLTI2LjYgOS44LTcuNSA1LjgtMTIuMyAxMy40LTE0LjQgMjMuNC0xLjMgNi40LTQuNCA5LjktOS4zIDEwLjlsLTUzLjgtNi43Yy01LjMtMS4zLTcuOS0zLjgtNy45LTguMyAwLTEgLjEtMS45LjUtMy4yIDUuMy0yNy41IDE4LjItNDggMzguOC02MS41IDIwLjgtMTMuMSA0NC44LTIwLjggNzIuNC0yMi40aDExLjVjMzUuMiAwIDYzLjEgOS4zIDgzIDI3LjUgMi45IDMuMiA1LjggNi40IDguNiAxMC4yIDIuNiAzLjUgNC44IDYuNyA2IDkuNiAxLjYgMi45IDMuMiA3IDQuMiAxMi4yIDEuMyA1LjQgMi4yIDkgMi45IDEwLjkuNiAyLjIgMS4zIDYuNCAxLjYgMTMuMS4yIDYuNy40IDEwLjUuNCAxMS44djExMi43YzAgOCAxLjMgMTUuNCAzLjUgMjIuMSAyLjIgNi43IDQuNSAxMS41IDYuNyAxNC40bDEwLjkgMTQuNGMxLjkgMi45IDIuOSA1LjUgMi45IDcuNyAwIDIuNi0xLjMgNC44LTMuOCA2LjctMjUuNiAyMi40LTM5LjcgMzQuNi00MS45IDM2LjUtMy41IDIuOS04IDMuMi0xMy40IDEtNC4yLTMuNS04LTcuMS0xMS4yLTEwLjZsLTYuNi03LjRjLTEuMy0xLjYtMy41LTQuNS02LjgtOWwtNi40LTkuM2MtMTcuMyAxOC45LTM0LjIgMzAuNy01MS4yIDM1LjUtMTAuNSAzLjItMjMuMyA0LjgtMzkuMSA0LjgtMjMuNyAwLTQzLjUtNy4zLTU4LjktMjIuMS0xNS40LTE0LjctMjMtMzUuNS0yMy02Mi43bC0xLjEtMS42em04MC05LjRjMCAxMi4xIDMgMjEuOCA5LjEgMjkuMSA2LjEgNy4zIDE0LjQgMTAuOSAyNC43IDEwLjkgMSAwIDIuMy0uMSA0LjItLjQgMS45LS4zIDIuOS0uNSAzLjUtLjUgMTMuMS0zLjQgMjMtMTEuOCAzMC40LTI1LjEgMy41LTYgNi4xLTEyLjQgNy43LTE5LjQgMS45LTYuOCAyLjYtMTIuNiAyLjktMTcuMS4zLTQuMi4zLTExLjUuMy0yMS40VjQ0M2MtMTcuOSAwLTMxLjcgMS4zLTQxIDMuOC0yNy4yIDcuNy00MSAyNS00MSA1MS45bC0uNy0uNHYuMXptMTk1LjYgMTUwYy42LTEuMyAxLjYtMi4zIDIuOC0zLjYgNy43LTUuMiAxNS4yLTguOCAyMi40LTEwLjcgMTEuNy0yLjggMjMuMy00LjcgMzQuNC01LjEgMy0uMyA2IDAgOC44LjYgMTMuOSAxLjMgMjIuNCAzLjYgMjUgNyAxLjMgMS45IDEuOSA0LjkgMS45IDguM3YzLjJjMCAxMC45LTMgMjMuNy04LjkgMzguNHMtMTQuMiAyNi42LTI0LjcgMzUuOWMtMS42IDEuMy0zIDEuOS00LjIgMS45LS42IDAtMS4zIDAtMS45LS4zLTEuOS0uOS0yLjMtMi42LTEuNC01LjEgMTEuNS0yNi45IDE3LjItNDUuNyAxNy4yLTU2LjMgMC0zLjItLjYtNS44LTEuOS03LjMtMy4xLTMuNS0xMS43LTUuNS0yNi4xLTUuNS01LjIgMC0xMS40LjMtMTguNiAxLTcuNyAxLTE0LjkgMS45LTIxLjMgMi45LTEuOSAwLTMuMi0uMy0zLjgtLjktLjYtLjYtLjgtMS0uNC0xLjYgMC0uNC4xLS42LjQtMS4zdi0xLjNsLjMtLjJ6IiBzdHlsZT0iZmlsbDojZmZmIi8+DQo8L3N2Zz4NCg==" };
@@ -144,10 +143,11 @@ async function readFeed() {
 }
 
 // ---- the board: the portal's page (index.html); its buttons send commands to your PC ----
-const DL = SOON ? '<a class="dl" aria-disabled="true">Download coming soon</a>'
+const DL = SOON_DL ? '<a class="dl" aria-disabled="true">Download coming soon</a>'
   : '<a class="dl" href="https://github.com/MaliceDevelops/lsc4-fleet/archive/refs/heads/main.zip">Download the PC app</a>';
-const DL_NOTE = SOON ? 'The PC app and sign-in open here soon.' : 'The download is private for now: if GitHub shows 404, sign in to GitHub, or ask Malice for access.';
-const SIGNIN = SOON ? `disabled title="Sign-in opens here soon">${GH}Sign in coming soon`   // (the rest of a sign-in button)
+const DL_NOTE = SOON_DL ? (SOON_SIGNIN ? 'The PC app and sign-in open here soon.' : 'The download opens here soon. Already running lsc4-fleet from its GitHub repo? Turn on <b>Show my board on the LSC4 map</b> on its settings page, then sign in here and pair it.')
+  : 'The download is private for now: if GitHub shows 404, sign in to GitHub, or ask Malice for access.';
+const SIGNIN = SOON_SIGNIN ? `disabled title="Sign-in opens here soon">${GH}Sign in coming soon`   // (the rest of a sign-in button)
   : `title="Sign in with your GitHub account to see your own board">${GH}Sign in with GitHub`;
 const BOARD =`<div id="bg" aria-hidden="true"></div>
 <header class="top">
@@ -241,6 +241,18 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
       </ol>
       <p class="muted small">The PC app's own page, <span class="mono">http://127.0.0.1:8787/settings.html</span>, does the same on that PC.</p>
       <p class="muted small">${DL_NOTE}</p></div></div></section>
+
+  <section id="sizes-sec" hidden>
+    <div class="card">
+      <div class="sec-h"><h2>By size</h2><span class="age" data-at="sizes"></span></div>
+      <p class="muted small sub">Every function with code, grouped by size. Matched means on C++ main. Each row left is counted once, by who
+        holds it: open to you (free to claim now), yours now (running, queued or claimed by you), network (not handed out yet),
+        another manager's hand-out, someone else's claim, or other (in an open pull request, SDK-supplied or not here yet).
+        Read from the team's issues at most every 15 minutes. Muse takes rows up to 256 bytes, smallest first (the dashed
+        line); its numbers count each row's latest try.</p>
+      <div class="sizes-wrap" id="sizes"></div>
+    </div>
+  </section>
 
   <section id="fleet-sec" hidden>
     <div class="card">
@@ -393,7 +405,12 @@ function drawTeam(F, mine) {
   const rows = [['Written in Rust', T.rust, 'rust'], ['Proven', T.proven, 'proven'], ['Matched in C++', T.cpp, 'cpp']].map(([name, v, k]) =>
     `<div class="bar-row ${k}"><div class="bar-top"><b>${name}</b><span class="num">${num(v[0])} fns · <b>${v[1]}%</b> of functions · <b>${v[2]}%</b> of code</span></div>
      <div class="track"><div class="fill" style="width:${+v[1]}%"></div><div class="fill code" style="width:${+v[2]}%" title="${+v[2]}% of the code"></div></div></div>`);
-  $('#team-bars').innerHTML = rows.slice(0, 2).join('');   // the Rust rows, then the Rust bar by state, then C++
+  const bytes = `<dl class="kv team-bytes">
+      <dt>Whole game</dt><dd><b>${num(T.bytes)}</b> bytes <span class="muted">(${kb(T.bytes)})</span></dd>
+      <dt>Matched in C++, whole team</dt><dd><b>${num(T.cpp[3])}</b> bytes <span class="muted">(${+T.cpp[2]}%)</span></dd>
+      ${token ? `<dt>Matched in C++, yours</dt><dd>${mine ? `<b>${num(mine.bytes)}</b> bytes <span class="muted">(${(100 * mine.bytes / T.bytes).toFixed(2)}%)</span>` : '…'}</dd>` : ''}
+    </dl>`;
+  $('#team-bars').innerHTML = bytes + rows.slice(0, 2).join('');   // the bytes, the Rust rows, then the Rust bar by state, then C++
   $('#team-cpp').innerHTML = rows[2];
   $('#team-stack').innerHTML = T.groups.map((g, i) => `<i style="width:${100 * g[1] / T.functions}%;background:var(--g${i})" title="${esc(g[0])}: ${num(g[1])} functions, ${kb(g[2])}"></i>`).join('');
   $('#team-legend').innerHTML = T.groups.map((g, i) => `<span style="--c:var(--g${i})">${esc(g[0])} <b class="num">${num(g[1])}</b></span>`).join('');
@@ -470,6 +487,35 @@ const clock = (t0, t1) => {
   return `⏱ ${Math.floor(d / 3600)}:${p(Math.floor(d / 60) % 60)}:${p(d % 60)}`;
 };
 let FLEET = [];
+// settings stop_at: when the fleet stops starting rows (Muse: an hour before its free period ends)
+const stopText = s => {
+  const h = (s - Date.now() / 1000) / 3600;
+  return !(h > 0) ? '<b class="bad">stopped: starts no more rows</b>'
+    : `starts no rows after <b>${new Date(s * 1000).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> (in ${h >= 1 ? Math.floor(h) + ' h' : Math.ceil(h * 60) + ' min'})`;
+};
+
+// By size: the portal's table, from the PC's holders.py and its batches (numbers only; the label is escaped)
+function drawSizes(Z) {
+  $('#sizes-sec').hidden = !(Array.isArray(Z) && Z.length);
+  if (!Array.isArray(Z) || !Z.length) return;
+  const pc = (a, b) => +b ? 100 * (+a || 0) / +b : 0;
+  $('#sizes').innerHTML = `<table class="sizes"><thead><tr><th scope="col">Size</th><th scope="col" class="w">Matched</th>
+    <th scope="col">Done</th><th scope="col">Left</th><th scope="col" title="Free for you to claim now, tried before or not">Open to you</th><th scope="col" title="A fleet batch runs it, a first-list queues it for the next claim, or you claimed it">Yours now</th><th scope="col" title="The network system: not handed out yet (JOIN.md section 7)">Network</th><th scope="col" title="In another manager's hand-out table: ask its owner first">Others' hand-outs</th><th scope="col" title="Someone else's live claim (under 7 days old)">Claimed by others</th><th scope="col" title="Named in an open pull request, or SDK-supplied / not here yet">Other</th><th scope="col">Total</th><th scope="col">Muse tried</th>
+    <th scope="col">Muse matched</th><th scope="col">Typical compiles</th><th scope="col">Typical time a row</th></tr></thead><tbody>` +
+    Z.map(r => {
+      const p = pc(r.matched, r.total), m = r.muse, h = r.held, hc = k => h ? num(h[k] || 0) : '…';
+      return `<tr${r.hi === 256 ? ' class="cap"' : ''}><th scope="row">${esc(r.label)}</th>
+        <td class="w" title="${kb(r.matched_bytes)} of ${kb(r.bytes)} of code matched"><div class="track slim"><div class="fill" style="width:${p}%"></div></div><span class="num small">${p.toFixed(1)}%</span></td>
+        <td class="num ok">${num(r.matched)}</td><td class="num">${num(r.total - r.matched)}</td>
+        <td class="num"><b>${hc('open')}</b></td><td class="num">${hc('yours')}</td><td class="num muted">${hc('network')}</td>
+        <td class="num muted">${hc('handout')}</td><td class="num muted">${hc('claimed')}</td>
+        <td class="num muted" title="${h ? `${num(h.pr || 0)} named in open pull requests, ${num(h.not_out || 0)} SDK or not here yet` : ''}">${h ? num((+h.pr || 0) + (+h.not_out || 0)) : '…'}</td>
+        <td class="num muted">${num(r.total)}</td>
+        ${m ? `<td class="num">${num(m.tried)}</td><td class="num">${Math.round(pc(m.exact, m.tried))}%</td><td class="num">${num(m.compiles)}</td>
+        <td class="num">${m.minutes == null ? '–' : (+m.minutes || 0) + ' min'}</td>` : '<td colspan="4" class="muted">not tried</td>'}</tr>`;
+    }).join('') + '</tbody></table>';
+}
+
 function drawFleet(F) {
   FLEET = F || [];
   $('#fleet-sec').hidden = !(F && F.length);
@@ -478,6 +524,7 @@ function drawFleet(F) {
     const n = k => t.cells.split(k).length - 1, done = n('e') + n('m');
     return `<div class="tl"><div class="row-h small"><span><b>${esc(t.agent[0].toUpperCase() + t.agent.slice(1))}</b> · batch <b>${esc(t.batch)}</b>${t.issue ? ' · #' + esc(t.issue) : ''} · ${t.pr ? 'in PR #' + esc(t.pr) : 'goes into the next PR'}${t.started ? ` · <span class="timer${t.ended ? ' done' : ''}" data-t0="${+t.started}" data-t1="${+t.ended || ''}" title="${t.ended ? 'first row started to last row finished' : 'time since its first row started'}">${clock(t.started, t.ended)}</span>` : ''}${t.activity ? ` · <span class="doing">${esc(t.activity)}</span>` : ''}</span>
       <span><b class="ok">${num(t.exact_bytes)}</b> / ${num(t.bytes)} bytes · <b>${done}</b> of <b>${t.cells.length}</b> rows · <span class="ok">${n('e')} exact</span> · <span class="bad">${n('m')} missed</span> · <span class="mid">${n('r')} running</span> · ${n('q')} waiting</span></div>
+      ${t.keys ? `<div class="small muted fleet-cfg">${num(t.keys)} keys × ${num(t.jobs)} jobs = <b>${num(t.keys * t.jobs)}</b> rows at once · claims of up to ${num(t.claim)} rows (fewer as rows get bigger, at least ${num(t.keys * t.jobs)}) · <b>${num(t.pace)}</b> rows an hour over the last 30 min (<span class="ok">${num(t.pace_exact)} exact</span>)${t.stop_at ? ' · ' + stopText(+t.stop_at) : ''}</div>` : ''}
       <div class="strip">${[...t.cells].map((k, i) => `<i class="${esc(k)}" data-t="${ti}:${i}"></i>`).join('')}</div></div>`;
   }).join('');
 }
@@ -1036,7 +1083,7 @@ async function signOut(revoke) {
   draw();
 }
 function signIn() {   // the one-time value goes to GitHub and back with the sign-in; only this browser has it
-  if (SOON) return;
+  if (SOON_SIGNIN) return;
   if (!homed) return location.assign(HOME + location.pathname + location.search);   // sign in on the map's own address
   const n = b64u(crypto.getRandomValues(new Uint8Array(16)));
   localStorage.setItem('lsc4-signin-n', n);
@@ -1049,7 +1096,7 @@ function drawButton() {
     : `${GH.replace('<svg', '<svg class="fi"')}Fleet`;
   b.style.setProperty('--i-flow', `url("${token ? avatar(96) : GHI}")`);   // the picture the looks with pictures on their tabs show
   b.title = token ? `Signed in as ${me.login}: your own lsc4-fleet board (${working ? working + ' agents working' : 'no agent working'})`
-    : SOON ? "The team's progress; your own lsc4-fleet board opens here soon" : "The team's progress; sign in with GitHub there to see your own lsc4-fleet board";
+    : SOON_SIGNIN ? "The team's progress; your own lsc4-fleet board opens here soon" : "The team's progress; sign in with GitHub there to see your own lsc4-fleet board";
   b.onclick = () => setOpen(true);
 }
 
@@ -1060,16 +1107,16 @@ function draw() {
   const out = !token;
   for (const el of [broot.querySelector('.seg'), $('#btn-set'), $('#av'), $('#btn-notify'), $('#btn-alerts'), $('#out'), $('#me-card'), $('#act-sec'), $('#pulse')]) el.hidden = out;
   for (const el of [$('#av-gh'), $('#join'), ...root.querySelectorAll('.signin'), ...broot.querySelectorAll('.signin')]) el.hidden = !out;
-  $('#menu').querySelector('summary').title = (out ? (SOON ? 'Sign-in coming soon' : 'Sign in with GitHub') : 'Notifications, Test alerts, Sign out')
+  $('#menu').querySelector('summary').title = (out ? (SOON_SIGNIN ? 'Sign-in coming soon' : 'Sign in with GitHub') : 'Notifications, Test alerts, Sign out')
     + (walls?.length ? ', Wallpaper' : '');
   if (out) {
-    for (const el of root.querySelectorAll('#set-sec, .pc-sec, #nothing, #fleet-sec, #fb-agents, #warn, #pin, #toolsnote, #cmds')) el.hidden = true;
+    for (const el of root.querySelectorAll('#set-sec, .pc-sec, #nothing, #sizes-sec, #fleet-sec, #fb-agents, #warn, #pin, #toolsnote, #cmds')) el.hidden = true;
     $('#menu-who').textContent = "Not signed in. This is a preview: the team's progress, from the map's public feed.";
     $('#pulse').className = 'dot'; $('#pulse').title = '';
     $('#wake').textContent = $('#fleet-st').textContent = '';
     const S = state();
     for (const f of [() => drawAges(S), () => drawTeam(S.feed, null)]) try { f(); } catch (e) { console.error(e); }
-    $('#foot').textContent = SOON ? "Team progress comes from the map's public feed. Sign-in and the PC app open here soon."
+    $('#foot').textContent = SOON_SIGNIN ? "Team progress comes from the map's public feed. Sign-in and the PC app open here soon."
       : "Not signed in. Team progress comes from the map's public feed. Sign in with GitHub (the menu at the top right) to see your own lsc4-fleet board here.";
     return;
   }
@@ -1109,7 +1156,7 @@ function draw() {
   const tn = toolsNote(S.setup?.tools);
   $('#toolsnote').hidden = !tn;
   if (tn) $('#toolsnote').textContent = tn;
-  const panels = [() => drawAges(S), () => drawTeam(S.feed, S.mycpp), () => drawFleet(S.fleet), () => { if (S.agents) $('#agents').innerHTML = S.agents.map(agentCard).join(''); },
+  const panels = [() => drawAges(S), () => drawTeam(S.feed, S.mycpp), () => drawSizes(S.sizes), () => drawFleet(S.fleet), () => { if (S.agents) $('#agents').innerHTML = S.agents.map(agentCard).join(''); },
     () => drawChips(S), () => drawPRs(S.prs, S.feed?.gates), () => drawUsage(S.usage), () => drawActivity(S), () => drawNear(S.near), () => drawWarnings(S, w), drawCmds, () => drawSet(S)];
   for (const f of panels) try { f(); } catch (e) { console.error(e); }  // one broken panel never blanks the rest
   $('#foot').textContent = `Signed in as ${me.login}. ${sent ? `Your PC sent this board ${ago(sent)}; it sends every 15 s while this board is open.` : 'Nothing from your PC yet.'}` +
