@@ -273,6 +273,7 @@ a.dl:not([href]) { opacity: .55; cursor: default; filter: none; }   /* "Download
 .gauge span:last-child { color: var(--muted); text-align: right; }
 
 footer { margin-top: 10px; text-align: center; }
+.credit { margin: 4px 0 0; text-align: center; } .credit a { font-weight: 600; text-decoration: none; } .credit a:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .doing { color: #f2c94c; }
 

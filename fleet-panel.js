@@ -1,4 +1,4 @@
-// The board's own address is pvcpc-org.github.io (12-13); the old pvcpc.github.io copy is gone, with no forward (billy).
+// The board's own address is pvcpc-org.github.io (12-13); the old pvcpc.github.io copy is gone, with no forward (PVCPC).
 // LSC4 "Your fleet" for the progress map: Sign in with GitHub, then your own lsc4-fleet board, full screen, the way the
 // fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Pull requests, Usage and limits,
 // Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
@@ -296,6 +296,8 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
   </section>
 
   <footer class="muted small" id="foot"></footer>
+  <p class="muted small credit">lsc4-fleet is made by <a href="https://github.com/MaliceDevelops" target="_blank" rel="noopener noreferrer">MaliceDevelops</a>
+    and <a href="https://github.com/vexel-ac" target="_blank" rel="noopener noreferrer">vexel-ac</a>.</p>
 </main>
 <div id="tip"></div>`;
 
