@@ -1,7 +1,7 @@
 // The board's own address is pvcpc-org.github.io (12-13); the old pvcpc.github.io copy is gone, with no forward (PVCPC).
 // LSC4 "Your fleet" for the progress map: Sign in with GitHub, then your own lsc4-fleet board, full screen, the way the
-// fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Pull requests, Usage and limits,
-// Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
+// fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Workers (its workers.html, folds),
+// Pull requests, Usage and limits, Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
 //   <script src="fleet-panel.js"></script>          (fleet-panel.css and walls/ sit next to it)
 // It opens from a Fleet tab it adds to the map's top bar. The board draws inside its own shadow root, so the map's themes
 // and its styles never reach each other; the tab takes the map's own look for its tabs.
@@ -268,6 +268,26 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
     <div class="agents" id="agents"></div>
   </section>
 
+  <section class="pc-sec">
+    <details class="card w-fold" id="w-fold" open>
+      <summary class="sec-h"><h2>Workers</h2><span class="age" id="w-age"></span></summary>
+      <p class="muted" id="w-none" hidden></p>
+      <div id="w-all">
+        <div class="kpis" id="w-kpis" aria-label="Current batches in numbers"></div>
+        <h3>How the models answer <span class="muted small" id="w-span"></span></h3>
+        <div id="w-prov"></div>
+        <div class="w-bar">
+          <div class="w-tabs" id="w-states" role="group" aria-label="Show rows that are"></div>
+          <select id="w-agent" aria-label="Agent"><option value="">All agents</option></select>
+          <input id="w-find" type="search" placeholder="Find an address" aria-label="Find an address" autocomplete="off">
+        </div>
+        <div class="w-wrap"><table class="sizes w-rows"><thead><tr id="w-head"></tr></thead><tbody id="w-body"></tbody></table></div>
+        <p class="muted small" id="w-count"></p>
+        <p class="muted small">Each agent's current batch, from the fleet's own logs on your PC. Click a row for details, a column to sort by it.</p>
+      </div>
+    </details>
+  </section>
+
   <section class="two pc-sec">
     <div class="card">
       <div class="sec-h"><h2>Pull requests</h2><span class="age" data-at="prs"></span></div>
@@ -480,6 +500,126 @@ function agentCard(a) {
   const re = `<button class="mini" data-cmd="restart" data-agent="${esc(String(a.name).toLowerCase())}" ${CAN ? '' : 'disabled'} title="Stops this agent, then starts the fleet again">Restart</button>`;
   return `<div class="agent ${esc(a.state)}"><div class="a-head">${logo(a.name, a.logo)}<div><div class="a-name">${head}</div></div>${pill(String(a.state || 'idle'))}${re}</div>
     ${body}<div class="a-foot">${foot.map(f => `<span>${f}</span>`).join('')}</div></div>`;
+}
+
+// ---- Workers: the fleet portal's own Workers page (portal/workers.html and workers.js), from the part report.py adds to
+//      the board: each row as a short list in the order its 'cols' gives, and never a failed call's message. Past the
+//      mailbox's 64 KB the PC sends fewer rows ('cut'); each agent's totals ('tot') still count them all. ----
+const dur = s => s == null || !isFinite(s) ? '–' : s < 60 ? Math.round(s) + ' s' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+const many = (n, one, more) => `${num(n)} ${+n === 1 ? one : more || one + 's'}`;
+const W_STATES = [['running', 'Running', ['running', 'stopped']], ['queued', 'Queue', ['queued']], ['exact', 'Exact', ['exact']],
+  ['missed', 'Missed', ['missed']], ['error', 'Failed, will retry', ['error']], ['released', 'Handed back', ['released']]];
+// what a running row's worker does now: the last thing its call log or its events said
+const W_PHASE = { ask: ['Thinking', 'cop', 'Waiting for the model’s reply'], reply: ['Compiling', 'ok', 'Compiling the reply and comparing it with the game'],
+  failed: ['Retrying', 'amber', 'The last call failed; it waits, then asks again'], line: ['In line', '', 'Waits for another call of this key to end: the limit follows what the provider keeps up with'],
+  hold: ['Spending limit', 'amber', 'Waiting until the last hour cost less than the limit'], quiet: ['Quiet', 'bad', 'Nothing logged for 20 minutes'], '': ['Working', 'cop', 'Between two logged steps'] };
+const W_STATE = { stopped: ['Stopped', 'bad', 'The fleet of this agent does not run'], queued: ['Queued', '', 'Waits for a free worker'],
+  exact: ['Exact', 'ok', ''], missed: ['Missed', 'bad', ''], error: ['Failed', 'amber', 'Its model call failed for good; the batch tries it again'],
+  released: ['Handed back', '', 'Back on its issue for others'] };
+const wPhase = r => (r.state === 'running' ? own(W_PHASE, r.phase || '') || W_PHASE[''] : own(W_STATE, r.state)) || ['?', '', ''];
+const wRatio = r => Array.isArray(r.best) && +r.best[1] ? +r.best[0] / +r.best[1] : -1;
+const wTok = r => (+r.tok?.[0] || 0) + (+r.tok?.[1] || 0);
+let WS, WD = null, wTab = 'running', wSort = 'start', wDir = 1, wOpen = '';   // the PC's part as sent, and read back as the page's rows
+const wTime = r => r.secs ?? (r.start ? (r.state === 'running' ? WD.now : r.last) - r.start : null);
+// key, title, value to sort by, cell, its label on a phone
+const W_COLS = [
+  ['addr', 'Function', r => String(r.addr), r => `<b class="mono">${esc(r.addr)}</b>`],
+  ['bytes', 'Bytes', r => +r.bytes || 0, r => num(r.bytes), 'B'],
+  ['worker', 'Worker', r => String(r.worker || r.agent), r => esc(r.worker || r.agent)],
+  ['phase', 'Now', r => wPhase(r)[0], r => { const [t, c, why] = wPhase(r); return `<span class="w-pill ${c}" title="${esc(why)}">${t}${r.state === 'running' && r.phase && r.since ? ` <i>${dur(Math.max(0, WD.now - r.since))}</i>` : ''}</span>`; }],
+  ['best', 'Best match', wRatio, r => { const q = wRatio(r); return q < 0 ? '<span class="muted">–</span>'
+    : `<div class="w-best" title="${num(r.best[0])} of ${num(r.best[1])} words equal"><div class="track slim"><div class="fill ${r.state === 'exact' ? 'ok' : band(q)}" style="width:${Math.min(100, Math.max(0, 100 * q))}%"></div></div><span>${num(r.best[0])}/${num(r.best[1])}</span></div>`; }],
+  ['compiles', 'Compiles', r => r.compiles ?? -1, r => r.compiles == null ? '–' : num(r.compiles), 'compiles'],
+  ['replies', 'Replies', r => r.replies ?? -1, r => r.replies == null ? '–' : num(r.replies), 'replies'],
+  ['failed', 'Failed calls', r => r.failed ?? -1, r => r.failed ? `<span class="amber">${num(r.failed)}</span>` : r.failed == null ? '–' : '0', 'failed'],
+  ['tok', 'Tokens', wTok, r => wTok(r) ? tok(wTok(r)) : '–', 'tokens'],
+  ['start', 'Time', r => r.state === 'running' ? +r.start || 0 : -(wTime(r) ?? -1), r => dur(wTime(r)), ''],
+  ['last', 'Last step', r => -(+r.last || 0), r => r.last ? dur(Math.max(0, WD.now - r.last)) + ' ago' : '–'],
+];
+const W_LEFT = new Set(['addr', 'worker', 'phase', 'best']);   // text columns
+
+function wDetails(r) {   // the page's row details, without the last failed call's message (that stays on your PC)
+  const out = [], t = r.tok || [0, 0];
+  if (!r.start && !r.replies) out.push(r.state === 'queued' ? 'No worker has had it yet.' : 'Its log has no steps to show.');
+  if (wTok(r)) out.push(`${num(t[0])} tokens in, ${num(t[1])} out.`);
+  const n = [r.restarts && many(r.restarts, 'fresh start'), r.listings && many(r.listings, 'different listing'),
+    r.local && many(r.local, 'compiler-barrier try', 'compiler-barrier tries') + ' without the model', r.empty && many(r.empty, 'empty reply', 'empty replies')].filter(Boolean);
+  if (n.length) out.push(n.join(' · '));
+  if (r.start) out.push('This try began at ' + new Date(ms(r.start)).toLocaleTimeString() + '.');
+  out.push(`Batch ${r.batch ?? '?'}${r.issue ? ', issue #' + r.issue : ''}.`);
+  return out;
+}
+
+const wKpi = (title, big, sub) => `<div class="card kpi"><span class="muted small">${title}</span><b>${big}</b><small class="muted">${sub}</small></div>`;
+
+function drawWorkers(W) {
+  if (W !== WS) {   // a new board: its rows back to the page's objects, each with its agent's batch and issue
+    WS = W;
+    const ag = new Map((W?.agents || []).map(a => [a.name, a])), cols = Array.isArray(W?.cols) ? W.cols : [];
+    WD = W && Array.isArray(W.rows) ? { ...W, agents: W.agents || [], rows: W.rows.filter(Array.isArray).map(x => {
+      const r = Object.fromEntries(cols.map((k, i) => [k, x[i]]));
+      return { ...r, batch: ag.get(r.agent)?.batch, issue: ag.get(r.agent)?.issue };
+    }) } : null;
+  }
+  $('#w-none').hidden = $('#w-all').hidden = false;
+  $(WD ? '#w-none' : '#w-all').hidden = true;
+  const m = WD?.machine;
+  $('#w-age').textContent = !WD ? '' : `${m ? `${m.cpu == null ? '' : `CPU ${num(m.cpu)}% · `}${num(m.free)} GB RAM free · ` : ''}read ${ago(WD.now)}`;
+  if (!WD) {
+    $('#w-none').textContent = W === undefined ? "Your PC's lsc4-fleet is older than this card: update it and restart its portal."
+      : W === false ? "Too much for the board this time (it holds 64 KB): your PC's own Workers page has it all."
+      : "Your PC couldn't read its Workers page this time; it tries again with its next board.";
+    return;
+  }
+  const names = WD.agents.map(a => String(a.name)), sel = $('#w-agent'), was = sel.value;
+  if (sel.dataset.names !== names.join()) {
+    sel.dataset.names = names.join();
+    sel.length = 1;
+    for (const n of names) sel.add(new Option(n, n));
+    sel.value = names.includes(was) ? was : '';
+  }
+  const who = sel.value, q = $('#w-find').value.trim().toUpperCase().replace(/^0X/, '');
+  const A = WD.agents.filter(a => !who || a.name === who), T = Object.entries(WD.tot || {}).filter(([k]) => !who || k === who).map(([, t]) => t || {});
+  const sum = k => T.reduce((n, t) => n + (+t[k] || 0), 0), run = sum('running'), exact = sum('exact'), done = exact + sum('missed');
+  $('#w-kpis').innerHTML = wKpi('Workers busy', num(run), `of ${num(A.filter(a => a.up).reduce((n, a) => n + (+a.slots || 0), 0))} · ${num(sum('queued') + sum('error'))} rows waiting`)
+    + wKpi('Exact', num(exact), done ? `${Math.round(100 * exact / done)}% of ${num(done)} finished` : 'none finished yet')
+    + wKpi('Compiles', num(sum('compiles')), `${num(sum('replies'))} replies`)
+    + wKpi('Tokens', tok(sum('tin') + sum('tout')), `${tok(sum('tin'))} in · ${tok(sum('tout'))} out`)
+    + (T.some(t => t.known) ? wKpi('Failed calls', num(sum('failed')), 'retried by themselves') : wKpi('Failed calls', '–', 'counted once the agent restarts'));
+
+  $('#w-span').textContent = `· last ${num((+WD.span || 300) / 60)} min`;
+  $('#w-prov').innerHTML = A.map(a => {
+    const p = a.provider || {}, bad = Object.entries(p.codes || {}), s = a.spending, pace = Array.isArray(a.pace) ? a.pace : [];
+    const facts = !a.up ? ['not running'] : [`${num(p.rpm)} replies/min`, many(p.compiles || 0, 'compile'),
+      p.median != null && `${dur(+p.median)} a reply`, p.out_tpm != null && `${tok(p.out_tpm)} tokens out/min`,
+      ...pace.map((x, i) => `<span title="${esc(x?.note || '')}. It rises while the provider keeps up.">${pace.length > 1 ? `key ${i + 1}: ` : ''}${num(x?.running)} of at most ${num(x?.limit)} calls at once</span>`),
+      p.empty && `<span class="amber">${many(p.empty, 'empty reply', 'empty replies')}</span>`,
+      bad.length ? `<span class="amber">failed: ${bad.map(([c, n]) => `${num(n)} × ${esc(c)}`).join(', ')}</span>` : p.known && 'no failed calls',
+      s && `<span class="${+s.usd >= +s.limit ? 'amber' : ''}" title="The whole account, whoever else uses the key">${s.at ? `$${(+s.usd || 0).toFixed(2)} of $${num(s.limit)} in the last hour` : `limit $${num(s.limit)} an hour, nothing read yet`}</span>`];
+    return `<div class="w-prov"><span class="dot ${a.up ? 'on' : 'off'}"></span><b>${esc(a.name)}</b><span class="muted small">${esc(a.model || '')}${a.batch ? ` · batch ${esc(a.batch)}` : ''}${a.loop === 'search' ? ' · search loop' : ''}</span>
+      <span class="w-facts num">${facts.filter(Boolean).join(' · ')}</span>${Array.isArray(a.activity) && a.activity[0] ? `<span class="small w-act">${esc(a.activity[0])}</span>` : ''}</div>`;
+  }).join('') || '<p class="muted">No agent has a batch yet. Add one under Settings and start the fleet.</p>';
+
+  const rows = WD.rows.filter(r => (!who || r.agent === who) && (!q || String(r.addr).includes(q)));
+  const count = ([, , st]) => q ? rows.filter(r => st.includes(r.state)).length : st.reduce((n, k) => n + sum(k), 0);   // all of them, sent or not
+  $('#w-states').innerHTML = W_STATES.map(s => [s[0], s[1], count(s)]).filter(([k, , c]) => c || k === wTab || !['error', 'released'].includes(k))
+    .map(([k, n, c]) => `<button data-tab="${k}" aria-pressed="${k === wTab}">${n} <i>${num(c)}</i></button>`).join('');
+  const val = W_COLS.find(c => c[0] === wSort)[2], tab = W_STATES.find(s => s[0] === wTab)[2];
+  const list = rows.filter(r => tab.includes(r.state)).sort((a, b) => {
+    const x = val(a), y = val(b);
+    return wDir * (typeof x === 'string' ? x.localeCompare(y) : x - y) || String(a.addr).localeCompare(String(b.addr));
+  });
+  $('#w-head').innerHTML = W_COLS.map(([k, t]) => `<th scope="col"${W_LEFT.has(k) ? ' class="l"' : ''} aria-sort="${k === wSort ? wDir > 0 ? 'ascending' : 'descending' : 'none'}"><button data-sort="${k}">${t}${k === wSort ? wDir > 0 ? ' ↑' : ' ↓' : ''}</button></th>`).join('');
+  const focus = root.activeElement?.dataset?.row;
+  $('#w-body').innerHTML = list.map(r => {
+    const id = r.agent + r.addr, on = id === wOpen;
+    return `<tr class="w-row${on ? ' open' : ''}" data-row="${esc(id)}" tabindex="0" aria-expanded="${on}">${W_COLS.map(c =>
+      { const h = c[3](r), z = h === '–' || h.endsWith('>–</span>') || c[0] === 'failed' && !r.failed;   // z: nothing to say (a phone leaves it out)
+        return `<td class="num c-${c[0]}${W_LEFT.has(c[0]) ? ' l' : ''}${c[4] != null ? ' w-n' : ''}${z ? ' z' : ''}"${c[4] ? ` data-l="${c[4]}"` : ''}>${h}</td>`; }).join('')}</tr>`
+      + (on ? `<tr class="w-more"><td colspan="${W_COLS.length}">${wDetails(r).map(l => `<p>${esc(l)}</p>`).join('')}</td></tr>` : '');
+  }).join('') || `<tr><td class="muted w-none" colspan="${W_COLS.length}">No rows here.</td></tr>`;
+  if (focus) root.querySelector(`[data-row="${window.CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  $('#w-count').textContent = many(list.length, 'row') + (+WD.cut ? ` · your PC sent ${num(WD.rows.length)} of its ${num(WD.rows.length + +WD.cut)} rows (the board holds 64 KB); its own Workers page has them all` : '');
 }
 
 // uTorrent-style strip per fleet agent: one cell per row of the batch headed to its next PR, lowest address on the left
@@ -1160,7 +1300,7 @@ function draw() {
   const tn = toolsNote(S.setup?.tools);
   $('#toolsnote').hidden = !tn;
   if (tn) $('#toolsnote').textContent = tn;
-  const panels = [() => drawAges(S), () => drawTeam(S.feed, S.mycpp), () => drawSizes(S.sizes), () => drawFleet(S.fleet), () => { if (S.agents) $('#agents').innerHTML = S.agents.map(agentCard).join(''); },
+  const panels = [() => drawAges(S), () => drawTeam(S.feed, S.mycpp), () => drawSizes(S.sizes), () => drawFleet(S.fleet), () => { if (S.agents) $('#agents').innerHTML = S.agents.map(agentCard).join(''); }, () => drawWorkers(S.workers),
     () => drawChips(S), () => drawPRs(S.prs, S.feed?.gates), () => drawUsage(S.usage), () => drawActivity(S), () => drawNear(S.near), () => drawWarnings(S, w), drawCmds, () => drawSet(S)];
   for (const f of panels) try { f(); } catch (e) { console.error(e); }  // one broken panel never blanks the rest
   $('#foot').textContent = `Signed in as ${me.login}. ${sent ? `Your PC sent this board ${ago(sent)}; it sends every 15 s while this board is open.` : 'Nothing from your PC yet.'}` +
@@ -1198,6 +1338,14 @@ function drawChips(S) {   // your agents, as you set them up: the provider's log
   }).join('');
 }
 $('#out').onclick = () => signOut(true);
+$('#w-states').onclick = e => { const b = e.target.closest('button'); if (b) { wTab = b.dataset.tab; wOpen = ''; drawWorkers(WS); } };
+$('#w-head').onclick = e => { const k = e.target.closest('button')?.dataset.sort; if (k) { wDir = k === wSort ? -wDir : ['addr', 'worker', 'phase', 'start', 'last'].includes(k) ? 1 : -1; wSort = k; drawWorkers(WS); } };
+$('#w-body').onclick = e => { const id = e.target.closest('tr')?.dataset.row; if (id) { wOpen = wOpen === id ? '' : id; drawWorkers(WS); } };
+$('#w-body').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
+$('#w-find').oninput = $('#w-agent').onchange = () => drawWorkers(WS);
+// the Workers card folds from its header; this browser remembers it
+$('#w-fold').open = localStorage.getItem('lsc4-fleet-workers-shut') !== '1';
+$('#w-fold').ontoggle = () => localStorage.setItem('lsc4-fleet-workers-shut', $('#w-fold').open ? '0' : '1');
 for (const b of [...root.querySelectorAll('.signin'), ...broot.querySelectorAll('.signin')]) b.onclick = signIn;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) setOpen(false); });
 drawNotify();
