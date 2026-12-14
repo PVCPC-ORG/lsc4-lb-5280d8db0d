@@ -1,3 +1,6 @@
+// billy 12-13: this 5-tab page moved to PVCPC-ORG's own address, so its sign-in can't be read by other pages on
+// pvcpc.github.io (the public map lives there); the old address forwards here, path, query and hash kept.
+if (location.hostname === 'pvcpc.github.io') location.replace('https://pvcpc-org.github.io' + location.pathname + location.search + location.hash);
 // LSC4 "Your fleet" for the progress map: Sign in with GitHub, then your own lsc4-fleet board, full screen, the way the
 // fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Pull requests, Usage and limits,
 // Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
