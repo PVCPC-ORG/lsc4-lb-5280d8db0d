@@ -400,7 +400,7 @@ function drawTeam(F) {   // the signed-out preview
       <dt>Whole game</dt><dd><b>${num(T.bytes)}</b> bytes <span class="muted">(${kb(T.bytes)})</span></dd>
       <dt>Matched in C++, whole team</dt><dd><b>${num(T.cpp[3])}</b> bytes <span class="muted">(${+T.cpp[2]}%)</span></dd>
     </dl>`;
-  $('#team-bars').innerHTML = bytes + rows.slice(0, 2).join('');   // the bytes, the Rust rows, then the Rust bar by state, then C++
+  $('#team-bars').innerHTML = bytes;   // the bytes, then the Rust bar by state, then C++ (billy 12-17: no separate Written/Proven bars)
   $('#team-cpp').innerHTML = rows[2];
   $('#team-stack').innerHTML = T.groups.map((g, i) => `<i style="width:${100 * g[1] / T.functions}%;background:var(--g${i})" title="${esc(g[0])}: ${num(g[1])} functions, ${kb(g[2])}"></i>`).join('');
   $('#team-legend').innerHTML = T.groups.map((g, i) => `<span style="--c:var(--g${i})">${esc(g[0])} <b class="num">${num(g[1])}</b></span>`).join('');
