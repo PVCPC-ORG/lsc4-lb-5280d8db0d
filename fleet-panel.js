@@ -1,24 +1,25 @@
 // The board's own address is pvcpc-org.github.io (12-13); the old pvcpc.github.io copy is gone, with no forward (PVCPC).
 // LSC4 "Your fleet" for the progress map: Sign in with GitHub, then your own lsc4-fleet board, full screen, the way the
-// fleet portal (portal/index.html) draws it: Team progress, You, Batch timeline, Agents, Workers (its workers.html, folds),
-// Pull requests, Usage and limits, Activity and Closest misses. Add it to a page with one tag, at the end of <body>:
+// fleet portal's Agents page (portal/agents.html) draws it: Agents and their state, Batch progress, Matched so far,
+// Functions, Needs a fix, Models now, Pull requests, Subscription usage, Closest misses and Recent activity, with Start,
+// Finish and Stop. Add it to a page with one tag, at the end of <body>:
 //   <script src="fleet-panel.js"></script>          (fleet-panel.css and walls/ sit next to it)
 // It opens from a Fleet tab it adds to the map's top bar. The board draws inside its own shadow root, so the map's themes
 // and its styles never reach each other; the tab takes the map's own look for its tabs.
-// Team progress, the You card and your feed events come from the map's own feed.json, worked out for the signed-in login
-// the way the portal's server.py (parse_feed) does. The rest is your PC's portal state, which report.py sends to the
-// lsc4-signin Worker; its /status answers only with the signed-in person's own board.
+// The board is your PC's portal state (its /api/workers and /api/state), which report.py sends to the lsc4-signin
+// Worker; its /status answers only with the signed-in person's own board. Rows given up in the map's own feed.json
+// raise a notification.
 // Its buttons post a command from a fixed list to the Worker's mailbox; that person's PC picks it up, runs it through its
 // own portal's API and posts the answer back. Settings has all the PC's own settings page has: the setup check, the XDK
 // folder and game image (shown only as found or not found), repos, port and PR limit, every agent's card with its keys,
 // Test and Dry-run claim, and Add an agent. A key typed here is locked to that PC (RSA-OAEP, the public key its board
 // carries) before it leaves the page: the Worker only ever holds the locked copy, and no key is ever shown again. This
 // browser pins that public key the first time it sees it, and locks nothing to a different one until it is trusted.
-// Signed out, the Fleet tab opens a preview: the team's progress from the map's public feed and how to join, and
-// nothing from the Worker.
-// While the board is open the PC posts every 15 s and the board reads every 15 s; for a minute after a button press,
-// every 3 s. Closed, the PC asks every 30 s and posts only what changed (report.py).
-// Markup, styles and drawing code are the fleet portal's (index.html, style.css, app.js), used with its author's OK.
+// Signed out, the Fleet tab opens a preview on a plain background: the team's progress from the map's public feed and
+// how to join, and nothing from the Worker. A wallpaper (walls/walls.json) shows only once signed in.
+// While the board is open it reads every 60 s; while a command is out and for a minute after a button press, every 5 s.
+// The PC posts every 15 s while the board is open; closed, it asks every 30 s and posts only what changed (report.py).
+// Markup, styles and drawing code are the fleet portal's (agents.html, css/, portal-src/agents/), used with its author's OK.
 // All text from outside goes through esc().
 (() => {
 'use strict';
@@ -35,7 +36,7 @@ const API = location.origin === PREVIEW ? 'https://lsc4-signin-preview.billy-60b
 const HERE = document.currentScript.src;
 const CSS = new URL('fleet-panel.css', HERE).href, WALLS = new URL('walls/', HERE).href;
 const KEY = 'lsc4-session';
-const POLL = 15;   // seconds between reads while the board is open (its PC posts every 15 s then); 3 while a command is out
+const POLL = 60, FAST = 5;   // seconds between reads while the board is open; FAST while a command is out and a minute after a press
 
 // ---- session: /callback sends people back with #lsc4-session=<token>&n=<the one-time value this page kept when it sent
 //      them to sign in>. The token is taken only with that value, so a link can't sign this browser in as someone else,
@@ -79,21 +80,12 @@ const ago = t => {
   if (!isFinite(s)) return '?';
   return s < 60 ? Math.round(s) + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? (s / 3600).toFixed(1) + ' h ago' : Math.round(s / 86400) + ' d ago';
 };
-const until = t => {
-  const s = (ms(t) - Date.now()) / 1000;
-  if (!isFinite(s)) return '?';
-  if (s <= 0) return 'now';
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-};
 const kb = b => (b = +b || 0) >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : b >= 1024 ? (b / 1024).toFixed(1) + ' KB' : b + ' B';
 const tok = n => (n = +n || 0) >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
 const own = (o, k) => Object.hasOwn(o, k) ? o[k] : undefined;   // a lookup by a name from outside: never Object's own
 const link = (u, host = 'https://github.com/') => typeof u === 'string' && u.startsWith(host) ? esc(u) : '#';   // a link from outside goes only there
-const billLink = u => link(u, 'https://dev.meta.ai/');   // a provider's billing page: only the one provider that has one
 const band = r => r >= 0.85 ? 'hi' : r >= 0.6 ? 'mid' : 'lo';
 const pct = r => Math.round(r * 100) + '%';
-const days = t => (Date.now() - ms(t)) / 86400000;
 const EVERY = { me: 300, agents: 5, fleet: 3, feed: 60, prs: 60, usage: 60, mycpp: 1800, near: 600, sizes: 300 };
 const REPO = { cpp: 'C++', rust: 'Rust' };
 // the portal's provider logos (portal/*.svg), by file name, as data: URLs
@@ -152,7 +144,7 @@ const SIGNIN = SOON_SIGNIN ? `disabled title="Sign-in opens here soon">${GH}Sign
 const BOARD =`<div id="bg" aria-hidden="true"></div>
 <header class="top">
   <div class="wrap top-in">
-    <div class="brand"><span class="dot" id="pulse"></span> LSC4 <b>agent portal</b></div>
+    <div class="brand"><span class="dot" id="pulse"></span> LSC4 <span>Fleet</span></div>
     <span class="seg"><span class="seg-st" id="fleet-st"></span>
       <button data-cmd="start" class="go" title="Starts every agent that is on: it claims rows on GitHub in your name">Start<span class="long"> fleet</span></button>
       <button data-cmd="drain" title="Each agent finishes the batches in hand, claims no more, then stops">Finish<span class="long"> batches</span></button>
@@ -196,7 +188,7 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
   </section>
   <div id="warn" class="warn" hidden></div>
 
-  <section class="hero">
+  <section class="hero" id="pre">
     <div class="card team">
       <div class="sec-h"><h1>Team progress</h1><span class="age" data-at="feed"></span></div>
       <p class="muted sub" id="team-sub"></p>
@@ -206,15 +198,11 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
         <div class="legend" id="team-legend"></div></div>
       <div id="team-cpp"></div>
     </div>
-    <div class="card me" id="me-card">
-      <div class="sec-h"><h2 id="me-name">You</h2><span class="age" data-at="mycpp"></span></div>
-      <div id="me"></div>
-    </div>
-    <div class="card join" id="join" hidden>
+    <div class="card join" id="join">
       <div class="sec-h"><h2>What this is</h2></div>
       <p>Signed in, this tab is your own board for <b>lsc4-fleet</b>, a small program on your PC that hands map work to the AI you
         already use (Claude, Codex, or a local model). It shows your agents, their batches, your pull requests and usage, and its
-        buttons and settings run on your PC. Only you see it.</p>
+        buttons start and stop the fleet on your PC. Only you see it.</p>
       <h3>How to join</h3>
       <ol class="steps"><li>Download the PC app and unzip it anywhere. It needs Python 3.12 or newer (python.org).</li>
         <li>Double-click <span class="mono">start.cmd</span>. It sets itself up and opens its own settings page on your PC.</li>
@@ -242,79 +230,60 @@ const BOARD =`<div id="bg" aria-hidden="true"></div>
       <p class="muted small">The PC app's own page, <span class="mono">http://127.0.0.1:8787/settings.html</span>, does the same on that PC.</p>
       <p class="muted small">${DL_NOTE}</p></div></div></section>
 
-  <section id="sizes-sec" hidden>
-    <div class="card">
-      <div class="sec-h"><h2>By size</h2><span class="age" data-at="sizes"></span></div>
-      <p class="muted small sub">Every function with code, grouped by size. Matched means on C++ main. Each row left is counted once, by who
-        holds it: open to you (free to claim now), yours now (running, queued or claimed by you), network (not handed out yet),
-        another manager's hand-out, someone else's claim, or other (in an open pull request, SDK-supplied or not here yet).
-        Read from the team's issues at most every 15 minutes. Muse takes rows up to 256 bytes, smallest first (the dashed
-        line); its numbers count each row's latest try.</p>
-      <div class="sizes-wrap" id="sizes"></div>
-    </div>
-  </section>
-
-  <section id="fleet-sec" hidden>
-    <div class="card">
-      <div class="sec-h"><h2>Batch timeline</h2><span class="age" data-at="fleet"></span></div>
-      <div id="fleet"></div>
-      <div class="legend"><span style="--c:var(--cash)">exact</span><span style="--c:var(--wasted)">missed</span><span style="--c:var(--amber)">running</span><span style="--c:rgba(255,255,255,.18)">waiting</span></div>
-    </div>
-  </section>
-
-  <div class="fleet-agents" id="fb-agents" hidden></div>
-  <section class="pc-sec">
-    <div class="sec-h"><h2>Agents</h2><span class="age" data-at="agents"></span></div>
-    <div class="agents" id="agents"></div>
-  </section>
-
-  <section class="pc-sec">
-    <details class="card w-fold" id="w-fold" open>
-      <summary class="sec-h"><h2>Workers</h2><span class="age" id="w-age"></span></summary>
-      <p class="muted" id="w-none" hidden></p>
-      <div id="w-all">
-        <div class="kpis" id="w-kpis" aria-label="Current batches in numbers"></div>
-        <h3>How the models answer <span class="muted small" id="w-span"></span></h3>
-        <div id="w-prov"></div>
-        <div class="w-bar">
-          <div class="w-tabs" id="w-states" role="group" aria-label="Show rows that are"></div>
-          <select id="w-agent" aria-label="Agent"><option value="">All agents</option></select>
-          <input id="w-find" type="search" placeholder="Find an address" aria-label="Find an address" autocomplete="off">
+  <!-- signed in: the fleet portal's Agents page (portal/agents.html), from what your PC's report.py sends -->
+  <div class="agents-hero pc-sec"><h1>Agents <span id="mode"></span></h1><div id="headline"></div><p id="notice" aria-live="polite"></p></div>
+  <div class="ws pc-sec">
+    <div class="col">
+      <div id="progress" aria-label="Batch progress"></div>
+      <section class="pcard standing" id="standing" aria-labelledby="standingTitle">
+        <h2 id="standingTitle">Matched so far <small id="standingAge"></small></h2>
+        <p class="wait" id="standingWait"></p>
+        <div class="stTiles" id="stTiles"></div>
+        <div class="sizeHead"><h3>By function size</h3><div class="sizeLegend" id="sizeLegend"></div></div>
+        <div id="sizeRows"></div>
+        <details class="sizeTable"><summary>Show as a table</summary><div class="scroll" id="sizeTable"></div></details>
+      </section>
+      <section class="pcard jobs" id="functions">
+        <div class="queueTitle"><h2>Functions</h2><span id="w-count"></span></div>
+        <p class="wait" id="w-none" hidden></p>
+        <div id="w-all">
+          <div class="w-bar">
+            <div class="w-tabs" id="w-states" role="group" aria-label="Filter functions by status"></div>
+            <select id="w-agent" aria-label="Agent"><option value="">All agents</option></select>
+            <input id="w-find" type="search" placeholder="Find an address" aria-label="Find an address" autocomplete="off">
+          </div>
+          <div class="w-wrap"><table class="sizes w-rows"><thead><tr id="w-head"></tr></thead><tbody id="w-body"></tbody></table></div>
+          <div class="foot" id="w-note"></div>
         </div>
-        <div class="w-wrap"><table class="sizes w-rows"><thead><tr id="w-head"></tr></thead><tbody id="w-body"></tbody></table></div>
-        <p class="muted small" id="w-count"></p>
-        <p class="muted small">Each agent's current batch, from the fleet's own logs on your PC. Click a row for details, a column to sort by it.</p>
-      </div>
-    </details>
-  </section>
-
-  <section class="two pc-sec">
-    <div class="card">
-      <div class="sec-h"><h2>Pull requests</h2><span class="age" data-at="prs"></span></div>
-      <div id="slots"></div>
-      <h3>Claimed issues</h3>
-      <div id="claims"></div>
-      <h3>Past pull requests</h3>
-      <div id="past"></div>
+      </section>
     </div>
-    <div class="card">
-      <div class="sec-h"><h2>Usage and limits</h2><span class="age" data-at="usage"></span></div>
-      <div id="usage"></div>
-    </div>
-  </section>
-
-  <section class="two" id="act-sec">
-    <div class="card">
-      <div class="sec-h"><h2>Activity</h2></div>
-      <div id="activity"></div>
-    </div>
-    <div class="card pc-sec">
-      <div class="sec-h"><h2>Closest misses</h2><span class="age" data-at="near"></span></div>
-      <p class="muted small">Rows a harness worker got to 85% or more that are still unmatched on main.</p>
-      <div id="near"></div>
-    </div>
-  </section>
-
+    <aside class="col">
+      <section class="pcard heldCard" id="held" aria-labelledby="heldTitle" hidden>
+        <h2 id="heldTitle">Needs a fix <small>your open PRs a comment holds</small></h2>
+        <ol class="heldList" id="heldList"></ol>
+      </section>
+      <section class="pcard now" id="now" aria-labelledby="nowTitle">
+        <h2 id="nowTitle">Models now <small id="nowMachine"></small></h2>
+        <p class="wait" id="nowWait" hidden></p>
+        <div class="nowKpis" id="nowKpis"></div><div id="nowAgents"></div><div class="foot" id="nowFoot"></div>
+      </section>
+      <section class="pcard" id="prs-card" aria-labelledby="prsTitle">
+        <h2 id="prsTitle">Pull requests <small class="age" data-at="prs"></small></h2>
+        <ol class="nearList prList" id="prList"></ol>
+      </section>
+      <section class="pcard usageCard" id="usage" aria-labelledby="usageTitle">
+        <h2 id="usageTitle">Subscription usage <small>remaining on your plan</small></h2>
+        <div id="usageList"></div>
+        <div class="foot" id="usageFoot">Cutoffs stop work before the next call at or below the saved remaining percent. Change them on your PC's own Agents page.</div>
+      </section>
+      <section class="pcard nearCard" id="near-card" aria-labelledby="nearTitle">
+        <h2 id="nearTitle">Closest misses <small class="age" data-at="near"></small></h2>
+        <ol class="nearList" id="near"></ol>
+      </section>
+      <section class="pcard log" aria-labelledby="logTitle"><h2 id="logTitle">Recent activity <small>local time</small></h2>
+        <ol id="events"></ol></section>
+    </aside>
+  </div>
   <footer class="muted small" id="foot"></footer>
   <p class="muted small credit">lsc4-fleet is made by <a href="https://github.com/MaliceDevelops" target="_blank" rel="noopener noreferrer">MaliceDevelops</a>
     and <a href="https://github.com/vexel-ac" target="_blank" rel="noopener noreferrer">vexel-ac</a>.</p>
@@ -369,8 +338,8 @@ document.head.append(FIX);
 // ---- wallpaper: walls/walls.json beside this script lists the images, as in the portal (none now: the GTA ones came out) ----
 let walls = null, wall = +(localStorage.getItem('lsc4-fleet-wall') || 0);
 const setWall = () => { if (!walls?.length) return; wall %= walls.length; $('#bg').style.backgroundImage = `url("${WALLS}${encodeURI(walls[wall])}")`; localStorage.setItem('lsc4-fleet-wall', wall); };
-function readWalls() {
-  if (walls) return;
+function readWalls() {   // signed in only: the sign-in and the preview keep a plain background
+  if (walls || !token) return;
   walls = [];
   fetch(WALLS + 'walls.json').then(r => r.ok ? r.json() : []).then(w => { walls = (Array.isArray(w) ? w : []).filter(x => typeof x === 'string'); $('#btn-wall').hidden = !walls.length; setWall(); }).catch(() => {});
 }
@@ -420,7 +389,7 @@ function drawAges(S) {
   });
 }
 
-function drawTeam(F, mine) {
+function drawTeam(F) {   // the signed-out preview
   if (!F) return;
   const T = F.team;
   $('#team-sub').textContent = `${num(T.functions)} functions · ${kb(T.bytes)} of game code · from the live page's feed, generated ${ago(F.generated_at)}`;
@@ -430,96 +399,46 @@ function drawTeam(F, mine) {
   const bytes = `<dl class="kv team-bytes">
       <dt>Whole game</dt><dd><b>${num(T.bytes)}</b> bytes <span class="muted">(${kb(T.bytes)})</span></dd>
       <dt>Matched in C++, whole team</dt><dd><b>${num(T.cpp[3])}</b> bytes <span class="muted">(${+T.cpp[2]}%)</span></dd>
-      ${token ? `<dt>Matched in C++, yours</dt><dd>${mine ? `<b>${num(mine.bytes)}</b> bytes <span class="muted">(${(100 * mine.bytes / T.bytes).toFixed(2)}%)</span>` : '…'}</dd>` : ''}
     </dl>`;
   $('#team-bars').innerHTML = bytes + rows.slice(0, 2).join('');   // the bytes, the Rust rows, then the Rust bar by state, then C++
   $('#team-cpp').innerHTML = rows[2];
   $('#team-stack').innerHTML = T.groups.map((g, i) => `<i style="width:${100 * g[1] / T.functions}%;background:var(--g${i})" title="${esc(g[0])}: ${num(g[1])} functions, ${kb(g[2])}"></i>`).join('');
   $('#team-legend').innerHTML = T.groups.map((g, i) => `<span style="--c:var(--g${i})">${esc(g[0])} <b class="num">${num(g[1])}</b></span>`).join('');
-  const me = F.me, p14 = me.prs14 || [], top = Math.max(1, ...p14);
-  $('#me').innerHTML = `<div class="big num">${num(me.cpp_fns)}</div>
-    <div class="muted">C++ functions matched${me.cpp_rank ? ` · #${me.cpp_rank} of ${me.cpp_people} people` : ''} · ${me.cpp_share}% of the team's C++</div>
-    <dl class="kv">
-      <dt>Code size of my C++ matches</dt><dd>${mine ? `<b>${kb(mine.bytes)}</b> <span class="muted">(${num(mine.bytes)} bytes)</span>` : '…'}</dd>
-      <dt>Share of all game code</dt><dd>${mine ? (100 * mine.bytes / T.bytes).toFixed(2) + '%' : '…'}</dd>
-      <dt>Rust code written</dt><dd>${kb(me.rust_bytes)}</dd>
-      <dt>Rust code proven</dt><dd>${kb(me.proven_bytes)}</dd>
-      <dt>PRs merged, last 14 days</dt><dd>${num(p14.reduce((a, b) => a + b, 0))}</dd>
-    </dl>
-    <div class="spark" title="PRs merged per day, today on the right">${p14.map(x => `<i class="${x ? '' : 'z'}" style="height:${Math.max(8, 100 * x / top)}%" title="${+x}"></i>`).join('')}</div>`;
 }
 
 const spinner = '<span class="spinner"><span class="double-bounce1"></span><span class="double-bounce2"></span></span>';
-const pill = st => `<span class="pill ${esc(st)}">${st === 'working' ? spinner : '<span class="still"></span>'}${esc(st[0].toUpperCase() + st.slice(1))}</span>`;
 
-// "round 3 of 8 · pass 2 of 2": harness.py logs one event per round and restarts the round count at 1 for each pass
-function roundsText(c, compiles) {
-  if (!c || !c.rounds) return `${compiles.length} round${compiles.length === 1 ? '' : 's'}`;
-  const last = compiles[compiles.length - 1], pass = Math.max(1, compiles.filter(x => x[0] === 1).length);
-  return `round ${last ? num(last[0]) : 0} of ${num(c.rounds)}${c.passes > 1 ? ` · pass ${pass} of ${num(c.passes)}` : ''}`;
-}
-
-function harnessRows(a) {
-  const rows = (a.active || []).slice(0, 3).map(r => {
-    const comp = r.compiles.filter(c => c[3] === 'compile'), last = r.compiles[r.compiles.length - 1];
-    const top = Math.max(0, ...comp.map(c => c[1] / c[2]));
-    const chips = r.compiles.map(c => c[3] === 'compile'
-      ? `<span class="chip ${band(c[1] / c[2])}${c[1] / c[2] === top ? ' best' : ''}" title="round ${esc(c[0])}, ${ago(c[4])}">${esc(c[1])}/${esc(c[2])}</span>`
-      : `<span class="chip lo" title="round ${esc(c[0])}: nothing compiled">${esc(c[3])}</span>`).join('');
-    const at = a.claim?.rowof?.[r.addr];  // fleet rows: place in the batch, the same cell the timeline shows
-    return `<div class="row"><div class="row-h"><span><b>${at ? `Row ${esc(at)} of ${esc(a.claim.total)}` : r.n && r.n !== '-' ? 'Row ' + esc(r.n) : 'Past the table'}</b> · <span class="mono">0x${esc(r.addr)}</span> · #${esc(r.issue)}</span>
-      <span>best <b class="${band(r.best)}">${pct(r.best)}</b></span></div>
-      <div class="chips">${chips || '<span class="muted small">waiting for the first compile…</span>'}</div>
-      <div class="small muted">${last ? 'last compile ' + ago(last[4]) : 'started ' + ago(r.started)} · ${roundsText(a.claim, r.compiles)}${r.seed > 0 ? ' · seeded at ' + pct(r.seed) : ''}</div></div>`;
-  });
-  if ((a.active || []).length > 3) rows.push(`<div class="small muted">and ${a.active.length - 3} more rows in progress</div>`);
-  if (!rows.length) {
-    const r = (a.recent || [])[0];
-    rows.push(r ? `<div class="row a-line"><b>last row</b><span class="mono">0x${esc(r.addr)}</span> <span class="tag ${r.exact ? 'EXACT' : 'miss'}">${r.exact ? 'EXACT' : 'miss'}</span> ${esc((r.score || []).join('/'))} · ${ago(r.done)}</div>`
-      : `<div class="row small muted">No rows logged yet. The per-compile log starts with the next harness run.</div>`);
-  }
-  return rows.join('');
-}
-
-// one of the fleet's own agents (the PC sends only those, never its other Codex or Claude sessions)
-function agentCard(a) {
-  if (a.kind !== 'harness') return '';
-  const head = `${esc(a.name)}${a.lane ? ` <span class="muted">· ${esc(a.lane)}</span>` : ''}`;
-  const c = a.claim, N = k => +c?.[k] || 0, total = N('total'), done = N('done'), running = N('running'), exact = N('exact');
-  const at = Math.min(total, done + running), miss = done - exact, took = done + running;   // the furthest row it has started
-  const claim = c && c.mine ? `<div class="claim"><div class="row-h small"><span>${c.batch ? `batch <b>${esc(c.batch)}</b> · ` : ''}took <b>${took}</b> of ${total} rows (${Math.round(100 * took / total) || 0}%) · ${running} running</span>
-    <span><span class="ok">${exact} exact</span>${miss ? ` · <span class="bad">${miss} missed</span>` : ''}</span></div>
-    <div class="strip slim">${[...String(c.cells || '')].map(k => `<i class="${esc(k)}"></i>`).join('') || '<i></i>'}</div></div>`
-    : total ? `<div class="claim"><div class="row-h small"><span>${c.batch ? `batch <b>${esc(c.batch)}</b> · ` : ''}row <b>${at}</b> of <b>${total}</b> claimed · ${done} done · ${running} running</span>
-    <span class="ok">${exact} exact</span></div>
-    <div class="track slim" title="${done} of ${total} rows finished"><div class="fill" style="width:${100 * done / total}%"></div></div></div>` : '';
-  const doing = c && c.activity ? `<div class="claim small"><span class="doing">⏳ ${esc(c.activity)}</span> <span class="muted">· for ${ago(c.since * 1000).replace(' ago', '')}</span></div>` : '';
-  const body = `<div class="a-model">${esc(a.model)}${a.port ? ` · proxy :${esc(a.port)} ${a.proxy ? '<span class="ok">up</span>' : '<span class="bad">down</span>'}` : ''}</div>` + doing + claim + harnessRows(a);
-  const foot = [`today ${num(a.today?.rows)} rows · <span class="ok">${num(a.today?.exact)} exact</span>`, `week ${num(a.week?.exact)} exact of ${num(a.week?.rows)}`,
-    `tokens today ${tok(a.today?.tok?.[0])} in / ${tok(a.today?.tok?.[1])} out`, a.last ? 'last event ' + ago(a.last) : 'no events yet'];
-  const re = `<button class="mini" data-cmd="restart" data-agent="${esc(String(a.name).toLowerCase())}" ${CAN ? '' : 'disabled'} title="Stops this agent, then starts the fleet again">Restart</button>`;
-  return `<div class="agent ${esc(a.state)}"><div class="a-head">${logo(a.name, a.logo)}<div><div class="a-name">${head}</div></div>${pill(String(a.state || 'idle'))}${re}</div>
-    ${body}<div class="a-foot">${foot.map(f => `<span>${f}</span>`).join('')}</div></div>`;
-}
-
-// ---- Workers: the fleet portal's own Workers page (portal/workers.html and workers.js), from the part report.py adds to
-//      the board: each row as a short list in the order its 'cols' gives, and never a failed call's message. Past the
-//      mailbox's 64 KB the PC sends fewer rows ('cut'); each agent's totals ('tot') still count them all. ----
+// ---- the fleet portal's Agents page (portal/agents.html, portal-src/agents/*.ts), drawn from what your PC's report.py
+//      sends: its /api/workers part (each row as a short list in the order 'cols' gives, never a failed call's message;
+//      past the mailbox's 64 KB the PC sends fewer rows ('cut') and each agent's totals ('tot') still count them all)
+//      and its /api/state part (sizes, mycpp, prs, usage, near, alerts). ----
 const dur = s => s == null || !isFinite(s) ? '–' : s < 60 ? Math.round(s) + ' s' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
 const many = (n, one, more) => `${num(n)} ${+n === 1 ? one : more || one + 's'}`;
-const W_STATES = [['running', 'Running', ['running', 'stopped']], ['queued', 'Queue', ['queued']], ['exact', 'Exact', ['exact']],
-  ['missed', 'Missed', ['missed']], ['error', 'Failed, will retry', ['error']], ['released', 'Handed back', ['released']]];
+const hhmm = (t, day) => new Date(ms(t)).toLocaleString([], day ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+const pctOf = (a, b) => +b ? (100 * (+a || 0) / +b).toFixed(1) + '%' : '—';
+const bytesText = n => (n = +n || 0) >= 1e6 ? (n / 1e6).toFixed(2) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : num(n) + ' B';
+// the portal's row status (fleet-view.ts) and its Functions tabs (function-table.ts)
+const STATUS = { running: 'Active', stopped: 'Stopped', queued: 'Queued', handoff: 'Handoff', exact: 'Exact', missed: 'Miss', error: 'Retry', released: 'Released' };
+const status = r => own(STATUS, r.state) || 'Queued';
+const OPEN = ['Active', 'Queued', 'Handoff', 'Retry', 'Stopped'];
+const inTab = (r, t) => t === 'All' || (t === 'Remaining' ? OPEN.includes(status(r)) : status(r) === t || (t === 'Active' && status(r) === 'Stopped'));
+const FTABS = [['Active', 'Running'], ['Queued', 'Queue'], ['Exact', 'Exact'], ['Miss', 'Missed'], ['Retry', 'Failed, will retry'],
+  ['Released', 'Handed back'], ['Remaining', 'Remaining'], ['All', 'All']];
+const TAB_NOTE = { Remaining: 'All unfinished functions, including retries.', All: 'All claimed functions of the current batches.',
+  Active: 'Running and interrupted attempts. Click a row for details, a column to sort by it.', Queued: 'Claimed and waiting for a worker or for the fleet to resume.',
+  Retry: 'The worker failed. The batch will try again.', Exact: 'Every instruction matched in the row check. Publication is tracked separately.',
+  Miss: 'The worker finished without an exact match. The release is pending.', Released: 'Returned to the issue, including misses and untried functions.' };
 // what a running row's worker does now: the last thing its call log or its events said
 const W_PHASE = { ask: ['Thinking', 'cop', 'Waiting for the model’s reply'], reply: ['Compiling', 'ok', 'Compiling the reply and comparing it with the game'],
   failed: ['Retrying', 'amber', 'The last call failed; it waits, then asks again'], line: ['In line', '', 'Waits for another call of this key to end: the limit follows what the provider keeps up with'],
   hold: ['Spending limit', 'amber', 'Waiting until the last hour cost less than the limit'], quiet: ['Quiet', 'bad', 'Nothing logged for 20 minutes'], '': ['Working', 'cop', 'Between two logged steps'] };
 const W_STATE = { stopped: ['Stopped', 'bad', 'The fleet of this agent does not run'], queued: ['Queued', '', 'Waits for a free worker'],
   exact: ['Exact', 'ok', ''], missed: ['Missed', 'bad', ''], error: ['Failed', 'amber', 'Its model call failed for good; the batch tries it again'],
-  released: ['Handed back', '', 'Back on its issue for others'] };
+  released: ['Handed back', '', 'Back on its issue for others'], handoff: ['Handoff', 'cop', 'The next agent in the route is taking over'] };
 const wPhase = r => (r.state === 'running' ? own(W_PHASE, r.phase || '') || W_PHASE[''] : own(W_STATE, r.state)) || ['?', '', ''];
 const wRatio = r => Array.isArray(r.best) && +r.best[1] ? +r.best[0] / +r.best[1] : -1;
 const wTok = r => (+r.tok?.[0] || 0) + (+r.tok?.[1] || 0);
-let WS, WD = null, wTab = 'running', wSort = 'start', wDir = 1, wOpen = '';   // the PC's part as sent, and read back as the page's rows
+let WS, WD = null, wTab = 'Active', wSort = 'compiles', wDir = -1, wOpen = '';   // the PC's part as sent, and read back as the page's rows
 const wTime = r => r.secs ?? (r.start ? (r.state === 'running' ? WD.now : r.last) - r.start : null);
 // key, title, value to sort by, cell, its label on a phone
 const W_COLS = [
@@ -540,35 +459,130 @@ const W_LEFT = new Set(['addr', 'worker', 'phase', 'best']);   // text columns
 
 function wDetails(r) {   // the page's row details, without the last failed call's message (that stays on your PC)
   const out = [], t = r.tok || [0, 0];
-  if (!r.start && !r.replies) out.push(r.state === 'queued' ? 'No worker has had it yet.' : 'Its log has no steps to show.');
+  if (!r.start && !r.replies) out.push(r.state === 'queued' ? 'No worker has started yet.' : 'No steps recorded.');
   if (wTok(r)) out.push(`${num(t[0])} tokens in, ${num(t[1])} out.`);
   const n = [r.restarts && many(r.restarts, 'fresh start'), r.listings && many(r.listings, 'different listing'),
     r.local && many(r.local, 'compiler-barrier try', 'compiler-barrier tries') + ' without the model', r.empty && many(r.empty, 'empty reply', 'empty replies')].filter(Boolean);
   if (n.length) out.push(n.join(' · '));
   if (r.start) out.push('This try began at ' + new Date(ms(r.start)).toLocaleTimeString() + '.');
-  out.push(`Batch ${r.batch ?? '?'}${r.issue ? ', issue #' + r.issue : ''}.`);
+  out.push(`${r.agent} · batch ${r.batch ?? '?'}${r.issue ? ', issue #' + r.issue : ''}.`);
   return out;
 }
 
-const wKpi = (title, big, sub) => `<div class="card kpi"><span class="muted small">${title}</span><b>${big}</b><small class="muted">${sub}</small></div>`;
+// the PC's part back as the page's rows, each with its agent's batch and issue
+function readWorkers(W) {
+  if (W === WS) return;
+  WS = W;
+  const ag = new Map((W?.agents || []).map(a => [a.name, a])), cols = Array.isArray(W?.cols) ? W.cols : [];
+  WD = W && Array.isArray(W.rows) ? { ...W, agents: Array.isArray(W.agents) ? W.agents : [], rows: W.rows.filter(Array.isArray).map(x => {
+    const r = Object.fromEntries(cols.map((k, i) => [k, x[i]]));
+    return { ...r, batch: ag.get(r.agent)?.batch, issue: ag.get(r.agent)?.issue };
+  }) } : null;
+}
+const tots = a => own(WD?.tot || {}, a) || {};   // an agent's totals: every row, sent or not
+const totOf = (a, ...k) => k.reduce((n, x) => n + (+tots(a)[x] || 0), 0);
 
-function drawWorkers(W) {
-  if (W !== WS) {   // a new board: its rows back to the page's objects, each with its agent's batch and issue
-    WS = W;
-    const ag = new Map((W?.agents || []).map(a => [a.name, a])), cols = Array.isArray(W?.cols) ? W.cols : [];
-    WD = W && Array.isArray(W.rows) ? { ...W, agents: W.agents || [], rows: W.rows.filter(Array.isArray).map(x => {
-      const r = Object.fromEntries(cols.map((k, i) => [k, x[i]]));
-      return { ...r, batch: ag.get(r.agent)?.batch, issue: ag.get(r.agent)?.issue };
-    }) } : null;
-  }
-  $('#w-none').hidden = $('#w-all').hidden = false;
-  $(WD ? '#w-none' : '#w-all').hidden = true;
-  const m = WD?.machine;
-  $('#w-age').textContent = !WD ? '' : `${m ? `${m.cpu == null ? '' : `CPU ${num(m.cpu)}% · `}${num(m.free)} GB RAM free · ` : ''}read ${ago(WD.now)}`;
+// "Agents Running" and the line under it (main.ts renderFleet)
+function drawHero(S) {
+  const U = S.setup, A = WD?.agents || [], up = A.filter(a => a.up), names = A.map(a => a.name);
+  const act = names.reduce((n, a) => n + totOf(a, 'running'), 0), q = names.reduce((n, a) => n + totOf(a, 'queued'), 0);
+  const finishing = U?.draining && (up.length || U.running.length);
+  $('#mode').textContent = !WD && !U ? '' : finishing ? 'Finishing' : up.length || U?.running?.length ? 'Running' : 'Stopped';
+  $('#headline').textContent = !WD ? (S.pc ? "Your PC's board has no worker view this time." : '')
+    : !A.length && !U?.agents?.length ? 'Add an agent in Settings to get started.'
+    : !up.length ? 'Saved batches appear below. Start the fleet when ready.'
+    : `${up.length} of ${A.length} agents running · ${num(act)} active · ${num(q)} queued`;
+}
+
+// one card per batch (batch-progress.ts): how far it got, its outcomes (each opens those rows in Functions), its PR
+const OUTCOMES = [['Remaining', 'Remaining'], ['Exact', 'Exact matches'], ['Released', 'Returned'], ['Miss', 'Misses']];
+const expanded = new Set();
+const progressPct = (part, whole) => !whole ? '—' : part === whole ? '100%' : part && part / whole < 0.0005 ? '<0.1%' : Math.min(99.9, Math.round(part * 1000 / whole) / 10) + '%';
+const sumBytes = rows => rows.reduce((n, r) => n + (+r.bytes || 0), 0);
+function drawProgress(S) {
+  const repo = S.setup?.repos?.cpp_repo, okRepo = typeof repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(repo);
+  const cards = (WD?.agents || []).filter(a => a.batch || Object.keys(tots(a.name)).length).map(a => {
+    const rows = WD.rows.filter(r => r.agent === a.name), pick = t => rows.filter(r => inTab(r, t)), key = esc(a.name);
+    const total = totOf(a.name, 'running', 'stopped', 'error', 'exact', 'missed', 'queued', 'released', 'handoff') || rows.length;
+    const left = totOf(a.name, 'running', 'stopped', 'error', 'queued', 'handoff'), done = total - left;
+    const count = { Remaining: left, Exact: totOf(a.name, 'exact'), Released: totOf(a.name, 'released'), Miss: totOf(a.name, 'missed') };
+    const bytes = sumBytes(rows), processed = bytes - sumBytes(pick('Remaining')), exact = sumBytes(pick('Exact'));
+    const timed = rows.filter(r => !OPEN.includes(status(r)) && wTime(r) != null), secs = timed.reduce((n, r) => n + wTime(r), 0);
+    const facts = [['Bytes processed', `${num(processed)} / ${num(bytes)} B (${progressPct(processed, bytes)})`], ['Exact bytes', `${num(exact)} B (${progressPct(exact, bytes)})`],
+      ['Functions exact', progressPct(count.Exact, total)], ['Model turns', num(totOf(a.name, 'replies'))], ['Candidate builds', num(totOf(a.name, 'compiles'))],
+      ['Avg. work time', timed.length ? dur(secs / timed.length) : '—'], ['Workers', `${num(totOf(a.name, 'running'))} of ${num(a.slots)} busy`]];
+    const state = !a.up ? 'Last snapshot' : !left ? 'Finishing publication' : 'In progress', open = expanded.has(a.name);
+    const pr = Number.isInteger(+a.pr) && +a.pr > 0 ? +a.pr : 0;
+    return `<section class="pcard batchCard"><div class="batchTitle"><h2>${key} · Batch ${esc(a.batch ?? '?')}</h2><span>${state}</span>` +
+      (pr ? okRepo ? `<a class="link" target="_blank" rel="noopener noreferrer" href="https://github.com/${esc(repo)}/pull/${pr}">PR #${pr} ↗</a>` : `<span>PR #${pr}</span>` : '') + '</div>' +
+      (Array.isArray(a.activity) && a.activity[0] ? `<p class="refill">${esc(a.activity[0])}</p>` : '') +
+      `<div class="scales"><div class="total"><b>${num(done)}</b> of ${num(total)} functions processed<strong>${progressPct(done, total)}</strong></div>` +
+      `<progress value="${done}" max="${total || 1}" aria-label="Functions processed in ${key}'s batch"></progress></div>` +
+      `<div class="outcomes">${OUTCOMES.filter(([t]) => t !== 'Miss' || count.Miss).map(([t, label]) => `<button class="outcome o${t}" data-agent-tab="${t}" data-scope="${key}">` +
+        `<span>${label}</span><b>${num(count[t])}</b><small>${num(sumBytes(pick(t)))} B</small></button>`).join('')}</div>` +
+      `<div class="batchFoot"><span>Processed includes functions returned without a match.</span><button data-stats="${key}" aria-expanded="${open}">${open ? 'Hide details −' : 'Batch details +'}</button></div>` +
+      (open ? '<dl class="facts">' + facts.map(([n, v]) => `<div><dt>${n}</dt><dd>${esc(v)}</dd></div>`).join('') + '</dl>' : '') + '</section>';
+  });
+  $('#progress').innerHTML = cards.join('') || `<section class="pcard noBatch">${WD ? 'No batch to display yet. New claims will appear here.' : 'Waiting for your PC’s worker view.'}</section>`;
+}
+
+// Matched so far (matched-so-far.ts): your matches, the project's, by size
+const PARTS = [['matched', 'Matched', 'Matched on C++ main'], ['sdk', 'SDK or linker', 'No C++ to write: the SDK libraries or the linker supply it (sdk_supplied.csv)'],
+  ['yours', 'Yours now', 'In your queue, claims or open PRs'], ['open', 'Open to you', 'Unheld C++ work. The automatic picker skips exclusions listed in the C++ README.'],
+  ['others', 'Held by others', "Another contributor's live claim, open PR or hand-out"]];
+const heldN = (h, ...k) => k.reduce((n, x) => n + (+h?.[x] || 0), 0);
+const partsOf = s => !s.held ? { matched: +s.matched || 0, sdk: +s.sdk || 0 }
+  : { matched: +s.matched || 0, sdk: +s.sdk || 0, yours: heldN(s.held, 'yours'), open: heldN(s.held, 'open', 'network', 'not_out'), others: heldN(s.held, 'handout', 'claimed', 'pr') };
+const doneSize = s => +s.total > 0 && +s.total === (+s.matched || 0) + (+s.sdk || 0);
+function allSizes(Z) {
+  const sum = f => Z.reduce((n, s) => n + (+f(s) || 0), 0), kinds = [...new Set(Z.flatMap(s => Object.keys(s.held || {})))];
+  return { label: 'All sizes', total: sum(s => s.total), bytes: sum(s => s.bytes), matched: sum(s => s.matched), matched_bytes: sum(s => s.matched_bytes),
+    sdk: sum(s => s.sdk), held: Z.every(s => s.held) ? Object.fromEntries(kinds.map(k => [k, sum(s => s.held?.[k])])) : null };
+}
+function sizeRow(s, all) {
+  const p = partsOf(s), rest = Math.max(0, s.total - Object.values(p).reduce((n, v) => n + v, 0));
+  const segs = PARTS.map(([k, n]) => [k, n, p[k] || 0]).filter(x => x[2] > 0);
+  if (rest) segs.push(['rest', s.held ? 'Not sorted' : 'Who holds these is still loading', rest]);
+  const done = !all && doneSize(s);
+  return `<div class="sizeRow${all ? ' all' : done ? ' completed' : ''}"${done ? ' title="all functions matched"' : ''}><b>${esc(s.label)}</b>` +
+    `<div class="segbar" role="img" aria-label="${esc(s.label + ': ' + segs.map(([, n, c]) => n + ' ' + num(c)).join(', '))}">` +
+    segs.map(([k, n, c]) => `<i class="seg s-${k}" style="flex-grow:${c}" title="${esc(`${n}: ${num(c)} of ${num(s.total)} (${pctOf(c, s.total)})`)}"></i>`).join('') + '</div>' +
+    `<span class="pctv">${pctOf(s.matched, s.total)}</span><span class="sub">${num(s.total - s.matched - s.sdk)} left${s.held ? ` · <b>${num(p.open)}</b> open to you` : ''}</span></div>`;
+}
+const SIZE_TABLE = [['Matched', s => pctOf(s.matched, s.total)], ['Done', s => num(s.matched)], ['SDK or linker', s => num(s.sdk)], ['Left', s => num(s.total - s.matched - s.sdk)],
+  ['Open to you', s => s.held ? `<b>${num(partsOf(s).open)}</b>` : '…'], ['Yours now', s => s.held ? num(s.held.yours) : '…'], ['Held by others', s => s.held ? num(partsOf(s).others) : '…'],
+  ['Total', s => num(s.total)], ['Code matched', s => `${bytesText(s.matched_bytes)} of ${bytesText(s.bytes)}`]];
+const stTile = (label, v, under, g) => `<div class="stTile"><span>${label}</span><b>${v}</b><small>${under}</small>${g || ''}</div>`;
+const stGauge = (v, max, label) => `<div class="stGauge" role="meter" aria-valuemin="0" aria-valuemax="${+max}" aria-valuenow="${+v}" aria-label="${label}"><i style="width:${+max ? 100 * v / max : 0}%"></i></div>`;
+const readAge = (S, k) => S.err?.[k] ? 'could not read: ' + S.err[k].slice(0, 90) : S.at?.[k] ? `read ${Math.max(0, Math.round((S.now - S.at[k]) / 60))}m ago` : 'reading…';
+function drawMatched(S) {
+  const Z = (Array.isArray(S.sizes) ? S.sizes : []).filter(s => s && typeof s === 'object'), mine = S.mycpp, wait = $('#standingWait');
+  const none = !(Z.length || mine);
+  wait.hidden = !none;
+  for (const id of ['#stTiles', '#sizeRows']) $(id).hidden = none;
+  root.querySelector('#standing .sizeHead').hidden = root.querySelector('#standing .sizeTable').hidden = none || !Z.length;
+  if (none) { const why = S.err?.mycpp || S.err?.sizes; wait.textContent = why ? `No numbers yet: ${why}.` : "Counting matches on the C++ repo's main…"; wait.classList.toggle('failed', !!why); return; }
+  const all = allSizes(Z), { total, matched, bytes, matched_bytes: mb } = all, has = Z.length > 0;
+  $('#standingAge').textContent = `Sizes ${readAge(S, 'sizes')} · yours ${readAge(S, 'mycpp')}`;
+  $('#stTiles').innerHTML = stTile('Your matches', mine ? num(mine.fns) : '…', mine ? bytesText(mine.bytes) + ' of code' + (matched ? ` · ${pctOf(mine.fns, matched)} of all matches` : '') : 'reading…',
+      mine && matched ? stGauge(+mine.fns || 0, matched, 'Your share of all matched functions') : '') +
+    stTile('Project functions matched', has ? pctOf(matched, total) : '…', has ? `${num(matched)} of ${num(total)} functions` : 'reading…', has ? stGauge(matched, total, 'Functions matched') : '') +
+    stTile('Project code matched', has ? pctOf(mb, bytes) : '…', has ? `${bytesText(mb)} of ${bytesText(bytes)}` : 'reading…', has ? stGauge(mb, bytes, 'Code matched') : '');
+  $('#sizeLegend').innerHTML = PARTS.map(([k, n, m]) => `<span title="${esc(m)}"><i class="sw s-${k}"></i>${n}</span>`).join('');
+  $('#sizeRows').innerHTML = has ? Z.map(s => sizeRow(s)).join('') + sizeRow(all, true) : '';
+  $('#sizeTable').innerHTML = has ? `<table><thead><tr><th>Size</th>${SIZE_TABLE.map(([n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>` +
+    [...Z, all].map(s => `<tr${doneSize(s) ? ' class="completed"' : ''}><th>${esc(s.label)}</th>${SIZE_TABLE.map(([, c]) => `<td>${c(s)}</td>`).join('')}</tr>`).join('') + '</tbody></table>' : '';
+}
+
+// Functions (function-table.ts, the same columns): every row of the batches in hand, by tab
+function drawWorkers() {
+  $('#w-none').hidden = !!WD;
+  $('#w-all').hidden = !WD;
   if (!WD) {
-    $('#w-none').textContent = W === undefined ? "Your PC's lsc4-fleet is older than this card: update it and restart its portal."
-      : W === false ? "Too much for the board this time (it holds 64 KB): your PC's own Workers page has it all."
-      : "Your PC couldn't read its Workers page this time; it tries again with its next board.";
+    $('#w-count').textContent = '';
+    $('#w-none').textContent = WS === undefined ? "Your PC's lsc4-fleet is older than this card: update it and restart its portal."
+      : WS === false ? "Too much for the board this time (it holds 64 KB): your PC's own Agents page has it all."
+      : "Your PC couldn't read its worker view this time; it tries again with its next board.";
     return;
   }
   const names = WD.agents.map(a => String(a.name)), sel = $('#w-agent'), was = sel.value;
@@ -579,33 +593,11 @@ function drawWorkers(W) {
     sel.value = names.includes(was) ? was : '';
   }
   const who = sel.value, q = $('#w-find').value.trim().toUpperCase().replace(/^0X/, '');
-  const A = WD.agents.filter(a => !who || a.name === who), T = Object.entries(WD.tot || {}).filter(([k]) => !who || k === who).map(([, t]) => t || {});
-  const sum = k => T.reduce((n, t) => n + (+t[k] || 0), 0), run = sum('running'), exact = sum('exact'), done = exact + sum('missed');
-  $('#w-kpis').innerHTML = wKpi('Workers busy', num(run), `of ${num(A.filter(a => a.up).reduce((n, a) => n + (+a.slots || 0), 0))} · ${num(sum('queued') + sum('error'))} rows waiting`)
-    + wKpi('Exact', num(exact), done ? `${Math.round(100 * exact / done)}% of ${num(done)} finished` : 'none finished yet')
-    + wKpi('Compiles', num(sum('compiles')), `${num(sum('replies'))} replies`)
-    + wKpi('Tokens', tok(sum('tin') + sum('tout')), `${tok(sum('tin'))} in · ${tok(sum('tout'))} out`)
-    + (T.some(t => t.known) ? wKpi('Failed calls', num(sum('failed')), 'retried by themselves') : wKpi('Failed calls', '–', 'counted once the agent restarts'));
-
-  $('#w-span').textContent = `· last ${num((+WD.span || 300) / 60)} min`;
-  $('#w-prov').innerHTML = A.map(a => {
-    const p = a.provider || {}, bad = Object.entries(p.codes || {}), s = a.spending, pace = Array.isArray(a.pace) ? a.pace : [];
-    const facts = !a.up ? ['not running'] : [`${num(p.rpm)} replies/min`, many(p.compiles || 0, 'compile'),
-      p.median != null && `${dur(+p.median)} a reply`, p.out_tpm != null && `${tok(p.out_tpm)} tokens out/min`,
-      ...pace.map((x, i) => `<span title="${esc(x?.note || '')}. It rises while the provider keeps up.">${pace.length > 1 ? `key ${i + 1}: ` : ''}${num(x?.running)} of at most ${num(x?.limit)} calls at once</span>`),
-      p.empty && `<span class="amber">${many(p.empty, 'empty reply', 'empty replies')}</span>`,
-      bad.length ? `<span class="amber">failed: ${bad.map(([c, n]) => `${num(n)} × ${esc(c)}`).join(', ')}</span>` : p.known && 'no failed calls',
-      s && `<span class="${+s.usd >= +s.limit ? 'amber' : ''}" title="The whole account, whoever else uses the key">${s.at ? `$${(+s.usd || 0).toFixed(2)} of $${num(s.limit)} in the last hour` : `limit $${num(s.limit)} an hour, nothing read yet`}</span>`];
-    return `<div class="w-prov"><span class="dot ${a.up ? 'on' : 'off'}"></span><b>${esc(a.name)}</b><span class="muted small">${esc(a.model || '')}${a.batch ? ` · batch ${esc(a.batch)}` : ''}${a.loop === 'search' ? ' · search loop' : ''}</span>
-      <span class="w-facts num">${facts.filter(Boolean).join(' · ')}</span>${Array.isArray(a.activity) && a.activity[0] ? `<span class="small w-act">${esc(a.activity[0])}</span>` : ''}</div>`;
-  }).join('') || '<p class="muted">No agent has a batch yet. Add one under Settings and start the fleet.</p>';
-
-  const rows = WD.rows.filter(r => (!who || r.agent === who) && (!q || String(r.addr).includes(q)));
-  const count = ([, , st]) => q ? rows.filter(r => st.includes(r.state)).length : st.reduce((n, k) => n + sum(k), 0);   // all of them, sent or not
-  $('#w-states').innerHTML = W_STATES.map(s => [s[0], s[1], count(s)]).filter(([k, , c]) => c || k === wTab || !['error', 'released'].includes(k))
-    .map(([k, n, c]) => `<button data-tab="${k}" aria-pressed="${k === wTab}">${n} <i>${num(c)}</i></button>`).join('');
-  const val = W_COLS.find(c => c[0] === wSort)[2], tab = W_STATES.find(s => s[0] === wTab)[2];
-  const list = rows.filter(r => tab.includes(r.state)).sort((a, b) => {
+  const rows = WD.rows.filter(r => (!who || r.agent === who) && (!q || String(r.addr).toUpperCase().includes(q)));
+  $('#w-states').innerHTML = FTABS.map(([t, n]) => [t, n, rows.filter(r => inTab(r, t)).length]).filter(([t, , c]) => c || t === wTab || t !== 'Retry')
+    .map(([t, n, c]) => `<button data-tab="${t}" aria-pressed="${t === wTab}">${n} <i>${num(c)}</i></button>`).join('');
+  const val = W_COLS.find(c => c[0] === wSort)[2];
+  const list = rows.filter(r => inTab(r, wTab)).sort((a, b) => {
     const x = val(a), y = val(b);
     return wDir * (typeof x === 'string' ? x.localeCompare(y) : x - y) || String(a.addr).localeCompare(String(b.addr));
   });
@@ -617,77 +609,104 @@ function drawWorkers(W) {
       { const h = c[3](r), z = h === '–' || h.endsWith('>–</span>') || c[0] === 'failed' && !r.failed;   // z: nothing to say (a phone leaves it out)
         return `<td class="num c-${c[0]}${W_LEFT.has(c[0]) ? ' l' : ''}${c[4] != null ? ' w-n' : ''}${z ? ' z' : ''}"${c[4] ? ` data-l="${c[4]}"` : ''}>${h}</td>`; }).join('')}</tr>`
       + (on ? `<tr class="w-more"><td colspan="${W_COLS.length}">${wDetails(r).map(l => `<p>${esc(l)}</p>`).join('')}</td></tr>` : '');
-  }).join('') || `<tr><td class="muted w-none" colspan="${W_COLS.length}">No rows here.</td></tr>`;
+  }).join('') || `<tr><td class="muted w-none" colspan="${W_COLS.length}">No functions in this view.</td></tr>`;
   if (focus) root.querySelector(`[data-row="${window.CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-  $('#w-count').textContent = many(list.length, 'row') + (+WD.cut ? ` · your PC sent ${num(WD.rows.length)} of its ${num(WD.rows.length + +WD.cut)} rows (the board holds 64 KB); its own Workers page has them all` : '');
+  $('#w-count').textContent = many(list.length, 'function') + ' shown';
+  $('#w-note').textContent = (own(TAB_NOTE, wTab) || '') + (+WD.cut ? ` Your PC sent ${num(WD.rows.length)} of its ${num(WD.rows.length + +WD.cut)} rows (the board holds 64 KB); its own Agents page has them all.` : '');
 }
 
-// uTorrent-style strip per fleet agent: one cell per row of the batch headed to its next PR, lowest address on the left
-// elapsed h:mm:ss from epoch seconds t0 to t1 (or now)
-const clock = (t0, t1) => {
-  const d = Math.max(0, Math.floor((t1 || Date.now() / 1000) - t0)), p = n => String(n).padStart(2, '0');
-  return `⏱ ${Math.floor(d / 3600)}:${p(Math.floor(d / 60) % 60)}:${p(d % 60)}`;
-};
-let FLEET = [];
-// settings stop_at: when the fleet stops starting rows (Muse: an hour before its free period ends)
-const stopText = s => {
-  const h = (s - Date.now() / 1000) / 3600;
-  return !(h > 0) ? '<b class="bad">stopped: starts no more rows</b>'
-    : `starts no rows after <b>${new Date(s * 1000).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</b> (in ${h >= 1 ? Math.floor(h) + ' h' : Math.ceil(h * 60) + ' min'})`;
-};
-
-// By size: the portal's table, from the PC's holders.py and its batches (numbers only; the label is escaped)
-function drawSizes(Z) {
-  $('#sizes-sec').hidden = !(Array.isArray(Z) && Z.length);
-  if (!Array.isArray(Z) || !Z.length) return;
-  const pc = (a, b) => +b ? 100 * (+a || 0) / +b : 0;
-  $('#sizes').innerHTML = `<table class="sizes"><thead><tr><th scope="col">Size</th><th scope="col" class="w">Matched</th>
-    <th scope="col">Done</th><th scope="col">Left</th><th scope="col" title="Free for you to claim now, tried before or not">Open to you</th><th scope="col" title="A fleet batch runs it, a first-list queues it for the next claim, or you claimed it">Yours now</th><th scope="col" title="The network system: not handed out yet (JOIN.md section 7)">Network</th><th scope="col" title="In another manager's hand-out table: ask its owner first">Others' hand-outs</th><th scope="col" title="Someone else's live claim (under 7 days old)">Claimed by others</th><th scope="col" title="Named in an open pull request, or SDK-supplied / not here yet">Other</th><th scope="col">Total</th><th scope="col">Muse tried</th>
-    <th scope="col">Muse matched</th><th scope="col">Typical compiles</th><th scope="col">Typical time a row</th></tr></thead><tbody>` +
-    Z.map(r => {
-      const p = pc(r.matched, r.total), m = r.muse, h = r.held, hc = k => h ? num(h[k] || 0) : '…';
-      return `<tr${r.hi === 256 ? ' class="cap"' : ''}><th scope="row">${esc(r.label)}</th>
-        <td class="w" title="${kb(r.matched_bytes)} of ${kb(r.bytes)} of code matched"><div class="track slim"><div class="fill" style="width:${p}%"></div></div><span class="num small">${p.toFixed(1)}%</span></td>
-        <td class="num ok">${num(r.matched)}</td><td class="num">${num(r.total - r.matched)}</td>
-        <td class="num"><b>${hc('open')}</b></td><td class="num">${hc('yours')}</td><td class="num muted">${hc('network')}</td>
-        <td class="num muted">${hc('handout')}</td><td class="num muted">${hc('claimed')}</td>
-        <td class="num muted" title="${h ? `${num(h.pr || 0)} named in open pull requests, ${num(h.not_out || 0)} SDK or not here yet` : ''}">${h ? num((+h.pr || 0) + (+h.not_out || 0)) : '…'}</td>
-        <td class="num muted">${num(r.total)}</td>
-        ${m ? `<td class="num">${num(m.tried)}</td><td class="num">${Math.round(pc(m.exact, m.tried))}%</td><td class="num">${num(m.compiles)}</td>
-        <td class="num">${m.minutes == null ? '–' : (+m.minutes || 0) + ' min'}</td>` : '<td colspan="4" class="muted">not tried</td>'}</tr>`;
-    }).join('') + '</tbody></table>';
+// Models now (workers-now.ts): totals for the rows in hand, then how each agent's model answers
+function drawNow() {
+  $('#nowWait').hidden = !!WD;
+  $('#nowWait').textContent = WD ? '' : 'Waiting for your PC’s worker view.';
+  if (!WD) { $('#nowKpis').innerHTML = $('#nowAgents').innerHTML = $('#nowFoot').textContent = $('#nowMachine').textContent = ''; return; }
+  const T = Object.values(WD.tot || {}), sum = k => T.reduce((n, t) => n + (+t?.[k] || 0), 0), exact = sum('exact'), fin = exact + sum('missed');
+  const slots = WD.agents.filter(a => a.up).reduce((n, a) => n + (+a.slots || 0), 0);
+  const tile = (label, big, under) => `<div><b>${big}</b><small>${esc(label)}${under ? ' · ' + under : ''}</small></div>`;
+  $('#nowKpis').innerHTML = tile('workers busy', `${num(sum('running'))} / ${num(slots)}`, num(sum('queued') + sum('handoff') + sum('error')) + ' waiting') +
+    tile('exact', num(exact), fin ? `${Math.round(100 * exact / fin)}% of ${num(fin)}` : 'none finished') +
+    tile('compiles', num(sum('compiles')), num(sum('replies')) + ' replies') +
+    tile('tokens', tok(sum('tin') + sum('tout')), T.some(t => t?.known) ? num(sum('failed')) + ' failed calls' : '');
+  $('#nowAgents').innerHTML = WD.agents.map(a => {
+    const p = a.provider || {}, bad = Object.entries(p.codes || {}), s = a.spending, pace = Array.isArray(a.pace) ? a.pace : [];
+    const facts = !a.up ? ['not running'] : [`${num(p.rpm)} replies/min`, many(p.compiles || 0, 'compile'),
+      p.median != null && `${dur(+p.median)} a reply`, p.out_tpm != null && `${tok(p.out_tpm)} tokens out/min`,
+      ...pace.map((x, i) => `${pace.length > 1 ? `key ${i + 1}: ` : ''}${num(x?.running)} of at most ${num(x?.limit)} calls at once`),
+      p.empty && `<span class="nowWait">${many(p.empty, 'empty reply', 'empty replies')}</span>`,
+      bad.length ? `<span class="nowWait">failed: ${bad.map(([c, n]) => `${num(n)} × ${esc(c)}`).join(', ')}</span>` : p.known && 'no failed calls',
+      s && (s.at ? `$${(+s.usd || 0).toFixed(2)} of $${num(s.limit)} in the last hour` : `limit $${num(s.limit)} an hour`)];
+    return `<div class="nowAgent"><strong><span class="dot ${a.up ? 'on' : 'off'}"></span>${esc(a.name)}</strong>` +
+      `<small>${esc(a.model || '')}${a.batch ? ' · batch ' + esc(a.batch) : ''}${a.loop === 'search' ? ' · search loop' : ''}</small><p>${facts.filter(Boolean).join(' · ')}</p>` +
+      (Array.isArray(a.activity) && a.activity[0] ? `<p class="muted">${esc(a.activity[0])}</p>` : '') + '</div>';
+  }).join('') || '<p class="muted">No agent has a batch yet.</p>';
+  const m = WD.machine;
+  $('#nowMachine').textContent = !m ? '' : (m.cpu == null ? '' : `CPU ${num(m.cpu)}% · `) + `${num(m.free)} GB RAM free`;
+  $('#nowFoot').textContent = `Replies and failed calls over the last ${num((+WD.span || 300) / 60)} minutes. Your PC read this ${ago(WD.now)}.`;
 }
 
-function drawFleet(F) {
-  FLEET = F || [];
-  $('#fleet-sec').hidden = !(F && F.length);
-  if (!F || !F.length) return;
-  $('#fleet').innerHTML = F.map((t, ti) => {
-    const n = k => t.cells.split(k).length - 1, done = n('e') + n('m');
-    return `<div class="tl"><div class="row-h small"><span><b>${esc(t.agent[0].toUpperCase() + t.agent.slice(1))}</b> · batch <b>${esc(t.batch)}</b>${t.issue ? ' · #' + esc(t.issue) : ''} · ${t.pr ? 'in PR #' + esc(t.pr) : 'goes into the next PR'}${t.started ? ` · <span class="timer${t.ended ? ' done' : ''}" data-t0="${+t.started}" data-t1="${+t.ended || ''}" title="${t.ended ? 'first row started to last row finished' : 'time since its first row started'}">${clock(t.started, t.ended)}</span>` : ''}${t.activity ? ` · <span class="doing">${esc(t.activity)}</span>` : ''}</span>
-      <span><b class="ok">${num(t.exact_bytes)}</b> / ${num(t.bytes)} bytes · <b>${done}</b> of <b>${t.cells.length}</b> rows · <span class="ok">${n('e')} exact</span> · <span class="bad">${n('m')} missed</span> · <span class="mid">${n('r')} running</span> · ${n('q')} waiting</span></div>
-      ${t.keys ? `<div class="small muted fleet-cfg">${num(t.keys)} keys × ${num(t.jobs)} jobs = <b>${num(t.keys * t.jobs)}</b> rows at once · claims of up to ${num(t.claim)} rows (fewer as rows get bigger, at least ${num(t.keys * t.jobs)}) · <b>${num(t.pace)}</b> rows an hour over the last 30 min (<span class="ok">${num(t.pace_exact)} exact</span>)${t.stop_at ? ' · ' + stopText(+t.stop_at) : ''}</div>` : ''}
-      <div class="strip">${[...t.cells].map((k, i) => `<i class="${esc(k)}" data-t="${ti}:${i}"></i>`).join('')}</div></div>`;
+// Needs a fix (held-prs.ts), and your PRs: the open ones, then the newest merged or closed
+function drawPRs(P) {
+  const all = Object.entries(P || {}).flatMap(([k, R]) => (Array.isArray(R?.prs) ? R.prs : []).map(p => ({ ...p, key: k })));
+  const name = p => `${own(REPO, p.key) || esc(p.key)} #${esc(p.number)}`;
+  const held = all.filter(p => p.state === 'OPEN' && p.held);
+  $('#held').hidden = !held.length;
+  $('#heldList').innerHTML = held.map(p => {
+    const text = String(p.held?.text || ''), first = text.split('\n')[0], short = first.length > 300 ? first.slice(0, 300) + '…' : first;
+    return `<li><a class="link" target="_blank" rel="noopener noreferrer" href="${link(p.url)}">${name(p)}</a> ${esc(p.title)}` +
+      `<small>Needs a fix before it can merge (<a target="_blank" rel="noopener noreferrer" href="${link(p.held?.url || p.url)}">on GitHub</a>):</small>` +
+      `<div class="heldText">${esc(short)}</div>` + (short === text ? '' : `<details class="heldMore"><summary>Show the whole comment</summary><div class="heldText">${esc(text)}</div></details>`) + '</li>';
   }).join('');
+  const open = all.filter(p => p.state === 'OPEN'), when = p => p.mergedAt || p.closedAt || '';
+  const past = all.filter(p => p.state !== 'OPEN').sort((a, b) => when(b) > when(a) ? 1 : -1).slice(0, 5);
+  $('#prList').innerHTML = !P ? '<li class="none">Waiting for your PC to read your PRs.</li>' : [...open, ...past].map(p => `<li><span class="tag ${esc(p.state)}">${p.isDraft ? 'draft' : esc(String(p.state).toLowerCase())}</span>` +
+    `<a target="_blank" rel="noopener noreferrer" href="${link(p.url)}">${name(p)} ${esc(p.title)}</a><span class="muted">${p.state === 'OPEN' ? (p.held ? '<b class="bad">needs a fix</b>' : p.createdAt ? 'open ' + ago(p.createdAt) : '') : ago(when(p))}</span></li>`).join('')
+    || '<li class="none">No pull requests yet.</li>';
 }
 
-// One styled tooltip for the whole board: timeline cells build theirs from FLEET, anything else uses its title
-const TIP = $('#tip');
-const STATE_NAME = { e: 'exact', m: 'missed', r: 'running', q: 'waiting' };
-function tipFor(el) {
-  if (el.dataset.t) {
-    const [ti, i] = el.dataset.t.split(':').map(Number), t = FLEET[ti], k = t?.cells[i], tip = t?.tips?.[i];
-    if (!tip) return null;
-    const [addr, size, key, score] = tip;
-    return `<div class="tip-h"><span class="sw ${esc(k)}"></span>Row ${i + 1} of ${t.cells.length} · <b>${own(STATE_NAME, k) || ''}</b></div>
-      <div class="tip-addr">0x${esc(addr)}</div>
-      <div class="tip-sub">${esc(size)} bytes${key ? ' · ' + esc(key) : ''}${score ? ' · ' + esc(score) : ''}</div>`;
+// Subscription usage (usage.ts): what is left on each plan; its stop cutoffs only shown (they are set on your PC)
+function drawUsage(U) {
+  const subs = Array.isArray(U?.subscriptions) ? U.subscriptions : null;
+  const win = w => {
+    const unknown = w.left == null || w.stale, width = unknown ? 0 : Math.max(0, Math.min(100, +w.left)), cut = +w.cutoff || 0;
+    return `<div class="usageWindow"><div class="usageTop"><span>${esc(w.label)}</span><b>${unknown ? 'Unknown' : Math.round(+w.left * 10) / 10 + '% left'}</b>` +
+      (w.limited ? '<span class="usageFlag">limit reached</span>' : w.stale ? '<span class="usageFlag">waiting for a new reading</span>' : '') + '</div>' +
+      `<div class="usageMeter${unknown ? ' unknown' : ''}"><i style="width:${width}%"></i>${cut ? `<i class="cutoffMark" style="left:${Math.min(100, cut)}%" title="Stops at ${cut}% remaining"></i>` : ''}</div>` +
+      `<div class="usageMeta"><small>${+w.resets > 0 ? 'Resets ' + hhmm(+w.resets, true) : ''}</small><small>${cut ? `stops at ${cut}%` : 'stops only when used up'}</small></div></div>`;
+  };
+  $('#usageList').innerHTML = !subs ? `<p class="usageNote">${U ? "Your PC's lsc4-fleet is older than this card: update it and restart its portal." : 'Waiting for the subscription usage collector.'}</p>`
+    : !subs.length ? '<p class="usageNote">No subscription CLI agents are configured yet. Add one in Settings to see its usage.</p>'
+    : subs.map(s => `<div class="subUsage"><div class="usageHead"><strong>${esc(s.name)}</strong><small>${[s.plan, s.src].filter(Boolean).map(esc).join(' · ')}</small></div>` +
+      ((Array.isArray(s.windows) ? s.windows : []).map(win).join('') || '<p class="usageNote">No usage windows reported.</p>') +
+      (s.error ? `<p class="usageNote failed">${esc(s.error)}</p>` : s.paused ? `<p class="usageNote paused">${esc(s.paused)}</p>` : '') + '</div>').join('');
+}
+
+// Recent activity (main.ts renderEvents, fleet-view.ts fleetEvents), and the PR merges and closes your PC saw
+function drawEvents(S) {
+  const ev = [];
+  for (const a of WD?.agents || []) if (Array.isArray(a.activity) && a.activity[0]) ev.push([+a.activity[1] || 0, a.name, '', String(a.activity[0])]);
+  for (const r of WD?.rows || []) {
+    if (r.last && ['exact', 'missed', 'error'].includes(r.state)) ev.push([+r.last, r.worker || r.agent, r.addr, r.state === 'exact' ? 'Exact match' : r.state === 'missed' ? 'Finished without a match' : 'Worker error']);
+    if (r.start) ev.push([+r.start, r.worker || r.agent, r.addr, 'Started work']);
   }
+  for (const a of S.alerts || []) ev.push([ms(a.t) / 1000, own(REPO, a.repo) || '', a.n ? '#' + a.n : '', `PR ${a.kind === 'merged' ? 'merged' : 'closed'}: ${a.title || ''}`]);
+  $('#events').innerHTML = ev.filter(e => e[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 50).map(([t, who, addr, msg]) =>
+    `<li><small>${hhmm(t)} ${esc([who, addr].filter(Boolean).join(' · '))}</small>${esc(msg)}</li>`).join('') || '<li class="none">Waiting for the first event.</li>';
+}
+
+function drawNear(N) {
+  $('#near').innerHTML = !Array.isArray(N) ? '<li class="none">Waiting for your PC to read them.</li>' : N.map(r => `<li><span class="addr">0x${esc(r[0])}</span>
+    <div class="track slim"><div class="fill ${band(r[1])}" style="width:${Math.min(100, Math.max(0, 100 * r[1]))}%"></div></div><b class="${band(r[1])}">${pct(r[1])}</b>
+    <small>${esc(r[2])} · ${esc(r[3])}${r[4] && r[4] !== '-' ? ' · row ' + esc(r[4]) : ''}</small></li>`).join('') || '<li class="none">None right now.</li>';
+}
+
+// one styled tooltip for the whole board, from each element's title
+const TIP = $('#tip');
+function tipFor(el) {
   if (el.hasAttribute('title')) { el.dataset.title = el.title; el.removeAttribute('title'); }  // keeps the browser's own tooltip away
   return el.dataset.title ? esc(el.dataset.title) : null;
 }
 $('#view').addEventListener('mouseover', e => {
-  const el = e.target.closest?.('[data-t],[title],[data-title]'), h = el && tipFor(el);
+  const el = e.target.closest?.('[title],[data-title]'), h = el && tipFor(el);
   TIP.classList.toggle('on', !!h);
   if (h) TIP.innerHTML = h;
 });
@@ -699,101 +718,12 @@ $('#view').addEventListener('mousemove', e => {
 });
 $('#view').addEventListener('scroll', () => TIP.classList.remove('on'), { passive: true });
 
-function drawPRs(P, gates) {
-  if (!P) return;
-  const slot = (key, p) => {
-    const g = key === 'rust' && gates?.[p.number];
-    return `<div class="slot"><div><a href="${link(p.url)}" target="_blank" rel="noopener">#${esc(p.number)}</a> ${p.isDraft ? '<span class="chip mid">draft</span>' : ''}</div>
-      <div class="t">${esc(p.title)}</div>
-      <div class="chips">${(p.issues || []).map(i => `<span class="chip">#${esc(i)}</span>`).join('')}</div>
-      <div class="muted small">open ${ago(p.createdAt)}${g ? ` · gate: ${esc(g[1])} ${ago(g[0])}` : ''}</div></div>`;
-  };
-  let slots = '', claims = [], past = [];
-  for (const key of ['cpp', 'rust']) {
-    const R = P[key];
-    if (!R) continue;
-    const all = R.prs.filter(p => p.state === 'OPEN').sort((a, b) => a.createdAt < b.createdAt ? -1 : 1);
-    const draft = all.find(p => p.isDraft), open = all.filter(p => p !== draft);   // one draft is free; a second counts toward the 3
-    const cells = [0, 1, 2].map(i => open[i] ? slot(key, open[i]) : '<div class="slot free">Free slot</div>').concat(open.slice(3).map(p => slot(key, p)))
-      .concat(draft ? slot(key, draft) : '<div class="slot free">Free draft slot<span class="small">for one stuck PR</span></div>');
-    slots += `<div class="repo"><div class="repo-h"><b>${REPO[key]} repo</b><span class="${open.length >= 3 ? 'bad' : 'muted'}">${open.length} of 3 open &middot; ${draft ? 1 : 0} of 1 draft</span></div><div class="slots">${cells.join('')}</div></div>`;
-    claims.push(...(R.claims || []).map(c => ({ ...c, key })));
-    past.push(...R.prs.filter(p => p.state !== 'OPEN').map(p => ({ ...p, key })));
-  }
-  $('#slots').innerHTML = slots;
-  $('#claims').innerHTML = claims.length ? '<div class="list">' + claims.map(c => `<div class="li"><span class="tag">${REPO[c.key]}</span>
-    <a href="${link(c.url)}" target="_blank" rel="noopener">#${esc(c.number)} ${esc(c.title)}</a><span class="${days(c.updatedAt) >= 6 ? 'bad' : 'muted'}">${ago(c.updatedAt)}</span></div>`).join('') + '</div>'
-    : '<div class="small muted">No open issues assigned to you.</div>';
-  past.sort((a, b) => (b.mergedAt || b.closedAt) > (a.mergedAt || a.closedAt) ? 1 : -1);
-  $('#past').innerHTML = '<div class="list">' + past.slice(0, 14).map(p => `<div class="li"><span class="tag ${esc(p.state)}">${esc(p.state.toLowerCase())}</span>
-    <a href="${link(p.url)}" target="_blank" rel="noopener">${REPO[p.key]} #${esc(p.number)} ${esc(p.title)}</a><span class="muted">${ago(p.mergedAt || p.closedAt)}</span></div>`).join('') + '</div>';
-}
-
-const gauge = (label, w) => !w || w.pct == null ? '' : `<div class="gauge"><span>${label}</span><div class="track"><div class="fill${w.pct >= 90 ? ' hot' : ''}" style="width:${Math.min(100, +w.pct)}%"></div></div>
-  <span class="num">${Math.round(w.pct)}% · ${w.resets == null ? 'not started' : 'resets in ' + until(w.resets)}</span></div>`;
-
-function drawUsage(U) {
-  if (!U) return;
-  const box = (name, title, tag, inner) => `<div class="u"><div class="u-h">${logo(name, (U.agents || []).find(a => a.name === name)?.logo)}<b>${esc(title)}</b>${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</div>${inner}</div>`;
-  const err = e => `<div class="small err">${esc(e.err)}</div>${e.hint ? `<div class="small muted">Sign it in once: <span class="mono">${esc(e.hint)}</span></div>` : ''}`;
-  let h = '';
-  for (const k of Object.keys(U).filter(k => k.startsWith('Claude'))) {
-    const C = U[k], old = Date.now() - ms(C.read) > 3600e3;
-    h += box('Claude', k, C.plan && C.plan + ' plan', C.err ? err(C) : gauge('5 hours', C.windows?.[0]) + gauge('Week', C.windows?.[1]) +
-      `<div class="small ${old ? 'mid' : 'muted'}">${C.cost != null ? `this session $${(+C.cost).toFixed(2)} at API prices (your plan covers it) · ` : ''}` +
-      `as of ${ago(C.read)}${C.src === 'cache' ? ', when Claude Code last started' : ', from the status line'}</div>`);
-  }
-  for (const k of Object.keys(U).filter(k => k.startsWith('Codex'))) {
-    const X = U[k];
-    h += box('Codex', k, X.plan && X.plan + ' plan', X.err ? err(X) : gauge('5 hours', X.windows?.[0]) + gauge('Week', X.windows?.[1]) +
-      `<div class="small ${X.reached ? 'bad' : 'muted'}">${X.reached ? 'Limit reached · ' : ''}credits: ${esc(X.credits?.unlimited ? 'unlimited' : X.credits?.balance ?? '0')}</div>`);
-  }
-  for (const M of U.agents || []) {   // one box per agent in the settings
-    const A = M.aws, free = M.free_until && ms(M.free_until) > Date.now();
-    const rl = Object.entries(M.rl || {}).filter(([, v]) => v);
-    const title = `${M.name[0].toUpperCase() + M.name.slice(1)} (${M.keys > 1 ? M.keys + ' API keys' : String(M.connect).endsWith('-cli') ? 'subscription' : M.connect === 'litellm' ? 'via LiteLLM' : 'API key'})`;
-    h += box(M.name, title, M.model, (A ? (A.err ? err(A) : `<div class="gauge"><span>Credits</span>
-      <b class="num ${A.credits < 20 ? 'bad' : 'ok'}" style="grid-column:span 2">$${(+A.credits).toFixed(2)} ${esc(A.unit || '')} left · plan ends ${esc((A.expires || '').slice(0, 10))}</b></div>`) : '') +
-      (M.free_until ? `<div class="small ${free ? 'ok' : ''}">${free ? `muse-ember-1.1 is free until Dec 15, 11:59 PM PT (${until(M.free_until)} left)` : `this week $${(+M.cost_week).toFixed(2)} at $0.07 / $0.35 per 1M tokens`}</div>` : '') +
-      `<div class="small muted">tokens today ${tok(M.today?.[0])} in / ${tok(M.today?.[1])} out · week ${tok(M.week?.[0])} / ${tok(M.week?.[1])}</div>` +
-      rl.map(([w, v]) => `<div class="small muted">${esc(w)} per-minute room: ${esc(Object.entries(v).filter(([k]) => k.includes('remaining')).map(([k, x]) => k.replace(/.*remaining-/, '') + ' ' + x).join(', '))}</div>`).join('') +
-      (M.billing ? `<div class="small muted"><a href="${billLink(M.billing)}" target="_blank" rel="noopener">billing page</a></div>` : ''));
-  }
-  $('#usage').innerHTML = h || '<div class="small muted">No agents yet: add one on your PC\'s settings page.</div>';
-}
-
-function drawActivity(S) {
-  const items = [];
-  for (const a of S.alerts || []) items.push({ t: ms(a.t), tag: a.kind, text: `${REPO[a.repo] || ''} #${a.n} ${a.title}` });
-  for (const a of S.agents || []) for (const r of a.recent || [])
-    items.push({ t: ms(r.done), tag: r.exact ? 'EXACT' : 'miss', text: `${a.name}${a.lane ? ' ' + a.lane : ''}: ${r.n && r.n !== '-' ? 'row ' + r.n + ' ' : ''}0x${r.addr} ${(r.score || []).join('/')}` });
-  for (const e of S.feed?.mine || []) items.push({ t: ms(e.t), tag: e.k, text: (e.n ? '#' + e.n + ' ' : '') + (e.x || '') });
-  items.sort((a, b) => b.t - a.t);
-  $('#activity').innerHTML = items.length ? '<div class="list">' + items.slice(0, 30).map(i => `<div class="li"><span class="tag ${esc(i.tag)}">${esc(i.tag)}</span>
-    <span>${esc(i.text)}</span><span class="muted">${ago(i.t)}</span></div>`).join('') + '</div>' : '<div class="small muted">Nothing yet. PR merges and closes since the portal started, your events in the live feed, and harness compiles land here.</div>';
-}
-
-function drawNear(N) {
-  if (!N) return;
-  $('#near').innerHTML = N.length ? '<div class="list">' + N.map(r => `<div class="li"><span class="mono">0x${esc(r[0])}</span>
-    <span><b class="${band(r[1])}">${pct(r[1])}</b> <span class="muted">${esc(r[2])} · ${esc(r[3])}${r[4] && r[4] !== '-' ? ' · row ' + esc(r[4]) : ''}</span></span><span></span></div>`).join('') + '</div>'
-    : '<div class="small muted">None right now.</div>';
-}
-
 function drawWarnings(S, w) {
   for (const [k, R] of Object.entries(S.prs || {})) {
-    const all = R.prs.filter(p => p.state === 'OPEN'), open = all.length - (all.some(p => p.isDraft) ? 1 : 0);
-    if (open >= 3) w.push(`${REPO[k]} repo: all 3 PR slots are full. No new PR there until one merges.`);
-    for (const c of R.claims || []) if (days(c.updatedAt) >= 6) w.push(`${REPO[k]} #${c.number} has had no activity for ${Math.floor(days(c.updatedAt))} days. At 7, others may take it.`);
+    const all = (R?.prs || []).filter(p => p.state === 'OPEN'), open = all.length - (all.some(p => p.isDraft) ? 1 : 0);
+    if (open >= 3) w.push(`${own(REPO, k) || k} repo: all 3 PR slots are full. No new PR there until one merges.`);
   }
-  const acts = Object.values(S.prs || {}).flatMap(R => R.prs.flatMap(p => [p.createdAt, p.mergedAt, p.closedAt])).filter(Boolean).map(ms);
-  if (acts.length && (Date.now() - Math.max(...acts)) / 86400000 >= 12) w.push('No PR activity for 12 days: hand-outs close after 14 days without a claim, comment, push or PR.');
-  for (const [k, X] of Object.entries(S.usage || {})) if (k.startsWith('Codex') && X.reached) w.push(`${k} has hit a usage limit. The 5-hour window resets in ${until(X.windows?.[0]?.resets)}.`);
-  for (const M of S.usage?.agents || []) {
-    const A = M.aws;
-    if (A && A.credits != null && A.credits < 20) w.push(`AWS credits are down to $${(+A.credits).toFixed(2)}: ${M.name} runs on them.`);
-    if (M.free_until && ms(M.free_until) > Date.now() && ms(M.free_until) - Date.now() < 2 * 86400000) w.push(`Muse Ember stops being free in ${until(M.free_until)} (${M.name}).`);
-  }
+  for (const s of S.usage?.subscriptions || []) for (const x of s.windows || []) if (x.limited) w.push(`${s.name}: its ${String(x.label).toLowerCase()} usage limit is reached${+x.resets > 0 ? '; it resets ' + hhmm(+x.resets, true) : ''}.`);
   if (S.setup?.draining) w.push('Finishing the batches in hand: your fleet claims no more and stops when they are done. Start fleet takes this away.');
   if (S.pc && !S.setup?.pub) w.push("Your PC's lsc4-fleet is older than this board: update it and restart its portal to use all of Settings here.");
   if (S.setup?.agents && !S.setup.agents.length) w.push('No agents set up yet: press Settings, then Add an agent.');
@@ -832,7 +762,8 @@ async function send(command, args = {}, quiet) {
     const o = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(o.error || 'the sign-in server answered ' + r.status);
     sending = null;
-    await load();   // shows it as sent, then reads every 3 s until your PC answers
+    pressedAt = Date.now();
+    await load();   // shows it as sent, then reads every FAST s until your PC answers, and a minute after
     return true;
   } catch (e) {
     sending = { ...sending, state: 'failed', result: "couldn't send it: " + (e.message || e) };
@@ -1177,9 +1108,6 @@ function setOpen(on) {
   if (on !== isOpen()) {
     $('#view').hidden = slot.hidden = !on;
     if (on) {
-      if (!document.querySelector('link[data-lsc4-fonts]'))   // the portal's fonts; a shadow root can't load its own
-        document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" data-lsc4-fonts href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800;900&display=swap">');
-      readWalls();
       openedAt = Date.now();
       scrollWas = document.documentElement.style.overflow;
       document.documentElement.style.overflow = 'hidden';
@@ -1191,10 +1119,9 @@ function setOpen(on) {
       draw();
       load();
       tab.firstChild.focus();
-      tick = setInterval(() => {   // the clock and the batch clocks tick between reads
+      tick = setInterval(() => {   // the clock ticks between reads
         underBar();   // a new look can change the bar's height
         $('#clock').textContent = new Date().toLocaleTimeString();
-        for (const el of root.querySelectorAll('.timer:not(.done)')) el.textContent = clock(+el.dataset.t0);
       }, 1000);
     } else {
       document.documentElement.style.overflow = scrollWas;
@@ -1208,11 +1135,12 @@ function setOpen(on) {
   schedule();
 }
 // read every POLL s while the board is open and looked at, or all the time while notifications are on; every 3 s while a command is out
-let fast = false;
+let fast = false, pressedAt = 0;
+const quick = () => isOpen() && (busy() || Date.now() - pressedAt < 60e3);
 function schedule() {
   clearInterval(timer);
-  fast = isOpen() && busy();
-  if (isOpen() || (token && notifyOn())) timer = setInterval(() => { if (!document.hidden || notifyOn()) load(); }, (fast ? 3 : POLL) * 1000);
+  fast = quick();
+  if (isOpen() || (token && notifyOn())) timer = setInterval(() => { if (!document.hidden || notifyOn()) load(); }, (fast ? FAST : POLL) * 1000);
 }
 // Sign out: the Worker ends this sign-in too, so a copy of it stops working; the board stays open as the signed-out preview
 async function signOut(revoke) {
@@ -1235,11 +1163,11 @@ function signIn() {   // the one-time value goes to GitHub and back with the sig
 }
 
 function drawButton() {
-  const b = tab.firstChild, working = (last?.data?.agents || []).filter(a => a.state === 'working').length;
+  const b = tab.firstChild, W = last?.data?.workers, working = (Array.isArray(W?.agents) ? W.agents : []).filter(a => a.up).length;
   b.innerHTML = token ? `<img class="fi" src="${avatar(48)}" alt="">Fleet<i class="fdot${working ? ' on' : ''}"></i>`
     : `${GH.replace('<svg', '<svg class="fi"')}Fleet`;
   b.style.setProperty('--i-flow', `url("${token ? avatar(96) : GHI}")`);   // the picture the looks with pictures on their tabs show
-  b.title = token ? `Signed in as ${me.login}: your own lsc4-fleet board (${working ? working + ' agents working' : 'no agent working'})`
+  b.title = token ? `Signed in as ${me.login}: your own lsc4-fleet board (${working ? working + ' agents running' : 'no agent running'})`
     : SOON_SIGNIN ? "The team's progress; your own lsc4-fleet board opens here soon" : "The team's progress; sign in with GitHub there to see your own lsc4-fleet board";
   b.onclick = () => setOpen(true);
 }
@@ -1249,17 +1177,20 @@ function draw() {
   if (!isOpen()) return;
   // signed out: a preview with the team's progress from the map's public feed and how to join; nothing from the Worker
   const out = !token;
-  for (const el of [broot.querySelector('.seg'), $('#btn-set'), $('#av'), $('#btn-notify'), $('#btn-alerts'), $('#out'), $('#me-card'), $('#act-sec'), $('#pulse')]) el.hidden = out;
+  for (const el of [broot.querySelector('.seg'), $('#btn-set'), $('#av'), $('#btn-notify'), $('#btn-alerts'), $('#out'), $('#pulse')]) el.hidden = out;
+  $('#pre').hidden = !out;   // Team progress and How to join: the signed-out preview only
+  $('#bg').hidden = out;   // no wallpaper before sign-in
+  if (!out) readWalls();
   for (const el of [$('#av-gh'), $('#join'), ...root.querySelectorAll('.signin'), ...broot.querySelectorAll('.signin')]) el.hidden = !out;
   $('#menu').querySelector('summary').title = (out ? (SOON_SIGNIN ? 'Sign-in coming soon' : 'Sign in with GitHub') : 'Notifications, Test alerts, Sign out')
     + (walls?.length ? ', Wallpaper' : '');
   if (out) {
-    for (const el of root.querySelectorAll('#set-sec, .pc-sec, #nothing, #sizes-sec, #fleet-sec, #fb-agents, #warn, #pin, #toolsnote, #cmds')) el.hidden = true;
+    for (const el of root.querySelectorAll('#set-sec, .pc-sec, #nothing, #warn, #pin, #toolsnote, #cmds')) el.hidden = true;
     $('#menu-who').textContent = "Not signed in. This is a preview: the team's progress, from the map's public feed.";
     $('#pulse').className = 'dot'; $('#pulse').title = '';
     $('#wake').textContent = $('#fleet-st').textContent = '';
     const S = state();
-    for (const f of [() => drawAges(S), () => drawTeam(S.feed, null)]) try { f(); } catch (e) { console.error(e); }
+    for (const f of [() => drawAges(S), () => drawTeam(S.feed)]) try { f(); } catch (e) { console.error(e); }
     $('#foot').textContent = SOON_SIGNIN ? "Team progress comes from the map's public feed. Sign-in and the PC app open here soon."
       : "Not signed in. Team progress comes from the map's public feed. Sign in with GitHub (the menu at the top right) to see your own lsc4-fleet board here.";
     return;
@@ -1269,7 +1200,6 @@ function draw() {
   $('#av').src = avatar(48);
   $('#av').title = 'Signed in as ' + me.login;
   $('#menu-who').textContent = `Signed in as ${me.login}`;
-  $('#me-name').textContent = me.login;
   $('#nothing-who').textContent = me.login;
   for (const el of root.querySelectorAll('.pc-sec')) el.hidden = !S.pc;
   $('#nothing').hidden = !!S.pc || !L.read;
@@ -1282,11 +1212,12 @@ function draw() {
     b.disabled = !CAN;
     if (!CAN) b.title = S.pc && !S.setup ? "Your PC's lsc4-fleet is older than these buttons" : 'Your PC is not sending its board, so nothing would pick this up';
   }
-  const U = S.setup;
+  const U = S.setup, on = !!(U?.running?.length || WS?.agents?.some?.(a => a.up));
+  for (const [c, show] of [['start', !on || U?.draining], ['drain', on && !U?.draining], ['stop', on]]) broot.querySelector(`[data-cmd="${c}"]`).hidden = !!U && !show;
   $('#fleet-st').textContent = !U ? '' : U.draining ? 'finishing batches' : U.running.length ? 'running' : 'stopped';
   $('#fleet-st').className = 'seg-st ' + (!U ? '' : U.draining ? 'mid' : U.running.length ? 'ok' : 'muted');
   const w = [];
-  if (L.err) w.push(`Couldn't read your board: ${L.err}. Trying again in ${POLL} s.`);
+  if (L.err) w.push(`Couldn't read your board: ${L.err}. Trying again in ${fast ? FAST : POLL} s.`);
   if (late) w.push(`Your PC last sent this ${ago(sent)}. Is the fleet portal still running? (start.cmd starts it again)`);
   const pin = $('#pin'), bad = PIN && !PIN.ok, pk = bad ? [PIN.n, PIN.was, PIN.bad].join() : '';
   pin.hidden = !bad;
@@ -1300,11 +1231,12 @@ function draw() {
   const tn = toolsNote(S.setup?.tools);
   $('#toolsnote').hidden = !tn;
   if (tn) $('#toolsnote').textContent = tn;
-  const panels = [() => drawAges(S), () => drawTeam(S.feed, S.mycpp), () => drawSizes(S.sizes), () => drawFleet(S.fleet), () => { if (S.agents) $('#agents').innerHTML = S.agents.map(agentCard).join(''); }, () => drawWorkers(S.workers),
-    () => drawChips(S), () => drawPRs(S.prs, S.feed?.gates), () => drawUsage(S.usage), () => drawActivity(S), () => drawNear(S.near), () => drawWarnings(S, w), drawCmds, () => drawSet(S)];
+  readWorkers(S.workers);
+  const panels = [() => drawAges(S), () => drawHero(S), () => drawProgress(S), () => drawMatched(S), drawWorkers, drawNow, () => drawPRs(S.prs),
+    () => drawUsage(S.usage), () => drawNear(S.near), () => drawEvents(S), () => drawWarnings(S, w), drawCmds, () => drawSet(S)];
   for (const f of panels) try { f(); } catch (e) { console.error(e); }  // one broken panel never blanks the rest
   $('#foot').textContent = `Signed in as ${me.login}. ${sent ? `Your PC sent this board ${ago(sent)}; it sends every 15 s while this board is open.` : 'Nothing from your PC yet.'}` +
-    ' Only you can see it. Team progress and the You card come from the map\'s public feed. The buttons send a command to your PC: it picks one up' +
+    ` This board reads it again every ${POLL} s. Only you can see it. The buttons send a command to your PC: it picks one up` +
     ' within a few seconds, and one it has not picked up within 2 minutes never runs. Keys and paths typed here are locked to your PC (its lock is pinned in' +
     ' this browser) before they leave this page. A path, a new address or repo, or a command-line agent sent from here waits for OK on your PC.';
 }
@@ -1323,29 +1255,27 @@ async function load() {
   if (Date.now() - feedAt > 55e3) await readFeed();
   if (token) checkAlerts(state());
   draw();
-  if (fast !== (isOpen() && busy())) schedule();
+  if (fast !== quick()) schedule();
 }
 
 document.addEventListener('click', e => { if (!e.composedPath().includes($('#menu'))) $('#menu').open = false; });
 broot.querySelector('.inbar').append(root.querySelector('header.top'));   // into the site's own bar: one bar, not two
-function drawChips(S) {   // your agents, as you set them up: the provider's logo, the name you gave it, its model, running or not
-  const U = S.setup, el = $('#fb-agents');
-  el.hidden = !U?.agents?.length;
-  el.innerHTML = (U?.agents || []).map(a => {
-    const p = U.presets[a.preset] || {}, kind = (p.label || CONNECT[a.connect] || 'Custom').replace(/\s*\(.*\)$/, '');
-    const model = a.model || a.api_model;   // as the Agent line of its PRs names it
-    return `<span class="fa" title="${esc(a.name + ': ' + kind + (model ? ', ' + model : ''))}">${logo(p.label || a.name, p.logo)}<span class="fa-t">${esc(a.name)}${model ? `<span class="fa-m"> · ${esc(model)}</span>` : ''}</span>${spill(U.running.includes(a.name), a.enabled === false)}</span>`;
-  }).join('');
-}
 $('#out').onclick = () => signOut(true);
-$('#w-states').onclick = e => { const b = e.target.closest('button'); if (b) { wTab = b.dataset.tab; wOpen = ''; drawWorkers(WS); } };
-$('#w-head').onclick = e => { const k = e.target.closest('button')?.dataset.sort; if (k) { wDir = k === wSort ? -wDir : ['addr', 'worker', 'phase', 'start', 'last'].includes(k) ? 1 : -1; wSort = k; drawWorkers(WS); } };
-$('#w-body').onclick = e => { const id = e.target.closest('tr')?.dataset.row; if (id) { wOpen = wOpen === id ? '' : id; drawWorkers(WS); } };
+$('#w-states').onclick = e => { const b = e.target.closest('button'); if (b) { wTab = b.dataset.tab; wOpen = ''; drawWorkers(); } };
+// a batch card: its details open and close; an outcome shows those rows in Functions
+$('#progress').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.stats) { expanded.has(b.dataset.stats) ? expanded.delete(b.dataset.stats) : expanded.add(b.dataset.stats); drawProgress(state()); }
+  if (b.dataset.agentTab) {
+    wTab = b.dataset.agentTab; wOpen = ''; $('#w-agent').value = b.dataset.scope; drawWorkers();
+    $('#functions').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+};
+$('#w-head').onclick = e => { const k = e.target.closest('button')?.dataset.sort; if (k) { wDir = k === wSort ? -wDir : ['addr', 'worker', 'phase', 'start', 'last'].includes(k) ? 1 : -1; wSort = k; drawWorkers(); } };
+$('#w-body').onclick = e => { const id = e.target.closest('tr')?.dataset.row; if (id) { wOpen = wOpen === id ? '' : id; drawWorkers(); } };
 $('#w-body').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
-$('#w-find').oninput = $('#w-agent').onchange = () => drawWorkers(WS);
-// the Workers card folds from its header; this browser remembers it
-$('#w-fold').open = localStorage.getItem('lsc4-fleet-workers-shut') !== '1';
-$('#w-fold').ontoggle = () => localStorage.setItem('lsc4-fleet-workers-shut', $('#w-fold').open ? '0' : '1');
+$('#w-find').oninput = $('#w-agent').onchange = () => drawWorkers();
 for (const b of [...root.querySelectorAll('.signin'), ...broot.querySelectorAll('.signin')]) b.onclick = signIn;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) setOpen(false); });
 drawNotify();
