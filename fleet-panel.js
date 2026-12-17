@@ -733,7 +733,8 @@ function drawWarnings(S, w) {
 
 // ---- commands: a button posts one to the mailbox; your PC picks it up (every 3 s for a minute after) and answers ----
 const CMD = { start: 'Start fleet', stop: 'Stop fleet', drain: 'Finish batches', alerts: 'Test alerts', restart: 'Restart', set: 'Save',
-  add: 'Add an agent', remove: 'Remove', key: 'Add key', dropkey: 'Remove key', files: 'Save repos, port and PR limit', path: 'Set a path', browse: 'Browse on your PC' };
+  add: 'Add an agent', remove: 'Remove', key: 'Add key', dropkey: 'Remove key', files: 'Save repos, port and PR limit', path: 'Set a path', browse: 'Browse on your PC',
+  update: 'Update your PC' };
 const JOBN = { check: 'Check setup', setup: 'Set up repos', test: 'Test', dryrun: 'Dry-run claim' };
 const SURE = {
   start: () => 'Start your fleet?\n\nIt claims rows on GitHub in your name and works through them until you stop it.',
@@ -741,6 +742,7 @@ const SURE = {
   restart: a => `Restart ${a.agent}?\n\nIt stops ${a.agent}, then starts the fleet again: any agent that isn't running starts too, and claims rows on GitHub in your name.`,
   remove: a => `Remove ${a.agent}?\n\nIts keys stay in keys.json on your PC until you remove them.`,
   dropkey: a => `Remove ${a.key} from ${a.agent}?\n\nIt goes from keys.json on your PC too.`,
+  update: () => `Update your PC's lsc4-fleet to ${last?.data?.setup?.version?.newest || 'the newest version'}? Its workers stop and restart.`,
 };
 const SAYS = { sending: 'sending…', pending: 'sent… waiting for your PC', running: 'your PC is on it…', done: 'done ✓', failed: 'failed',
   expired: 'expired: your PC did not pick it up within 2 minutes, so it never ran' };
@@ -783,7 +785,7 @@ function drawCmds() {
   // and under each card, the newest thing sent from it, while it is recent
   for (const el of root.querySelectorAll('[data-cstat]')) {
     const [k, name] = el.dataset.cstat.split(':'), c = all.find(c => k === 'files' ? (name ? c.command === 'add' : ['files', 'path', 'browse'].includes(c.command))
-      : c.args?.agent === name && c.command !== 'restart');
+      : k === 'update' ? c.command === 'update' : c.args?.agent === name && c.command !== 'restart' && c.command !== 'update');
     const fresh = c && Date.now() / 1000 - c.created < 600;
     el.className = 'cstat ' + (fresh ? esc(c.state) : '');
     el.innerHTML = fresh ? cmdLine(c) : '';
@@ -886,6 +888,19 @@ function agentForm(a, U) {
     <div class="joblog" data-log="${esc(a.name)}"></div>
     <div class="cstat" data-cstat="agent:${esc(a.name)}"></div></form>`;
 }
+// Your PC's lsc4-fleet against the newest on its update channel (its Settings \u2192 Update), and Update your PC when
+// there is something newer. A PC that doesn't send its version can't run the update command: it gets the releases link.
+const UPDATE_CH = { stable: 'Stable, releases', beta: 'Beta, latest main' };
+function versionField(V) {
+  if (!V) return `<div class="f"><span>lsc4-fleet on your PC</span><div class="value muted">version not sent: your PC's lsc4-fleet is older than this board's Update button</div>
+    <small><a href="https://github.com/MaliceDevelops/lsc4-fleet/releases/latest" target="_blank" rel="noopener noreferrer">Download the newest release</a>, or use Settings \u2192 Update on your PC (from 1.1.0).</small></div>`;
+  const state = V.available ? `newest: <b class="mono">${esc(V.newest)}</b>` : V.newest ? 'up to date' : esc(V.note || 'newest: not known yet');
+  return `<div class="f"><span>lsc4-fleet on your PC</span><div class="value btns"><span>Your PC: <b class="mono">${esc(V.current)}</b>, ${state}</span>
+      ${V.available ? `<button type="button" data-cmd="update" ${CAN ? '' : 'disabled'}>Update your PC</button>` : ''}</div>
+    <small>Channel: ${esc(own(UPDATE_CH, V.channel) || V.channel || '')} (change it on your PC's Settings \u2192 Update). Checked every 10 minutes at most. Updating stops its workers, updates lsc4-fleet from its own GitHub repo and starts it all again.</small>
+    <div class="cstat" data-cstat="update:"></div></div>`;
+}
+
 function drawSet(S) {
   const U = S.setup?.agents ? S.setup : null;
   $('#set-st').textContent = U ? (U.running.length ? 'running: ' + U.running.join(', ') : 'the fleet is stopped') : '';
@@ -896,7 +911,7 @@ function drawSet(S) {
   if (U && CAN && !autoCheck && !Object.keys(U.jobs || {}).length) { autoCheck = true; send('job', { kind: 'check' }, true); }
   if ($('#set-sec').hidden) return;
   // the cards are never redrawn under an edit; a saved change comes back with your PC's next board
-  const k = JSON.stringify(U && [U.me, U.agents, U.presets, U.files, U.repos, U.pub?.kid, U.wait, CAN, PIN?.fp, PIN?.ok, PAIR]);
+  const k = JSON.stringify(U && [U.me, U.agents, U.presets, U.files, U.repos, U.pub?.kid, U.wait, U.version, CAN, PIN?.fp, PIN?.ok, PAIR]);
   const editing = root.querySelector('#set-sec .dirty') || [...root.querySelectorAll('#set-sec .newkey')].some(i => i.value);
   if (k !== setDrawn && !editing) {
     setDrawn = k;
@@ -905,6 +920,7 @@ function drawSet(S) {
       $('#set-agents').innerHTML = `<p class="muted">${S.pc ? "Your PC's lsc4-fleet is older than these settings: update it and restart its portal." : 'Nothing from your PC yet.'}</p>`;
     } else {
       $('#files').innerHTML = `<div class="f"><span>GitHub account</span><div class="value">${U.me ? `<span class="dot on"></span> ${esc(U.me)}` : '<span class="found bad">not signed in: run <span class="mono">gh auth login</span> on your PC</span>'}</div><small>Every claim, commit and PR is made as you, from <span class="mono">gh auth login</span> on your PC.</small></div>` +
+        versionField(U.version) +
         `<div class="f"><span>Signed in</span><div class="value btns"><button type="button" data-pair title="A one-time code to type on a PC's own settings page: that PC then sends its board here">Pair a PC</button>
           <button type="button" data-signout="pcs" title="Each of your PCs' map tokens stops working: pair each again">Sign out all my PCs</button>
           <button type="button" data-signout="all" title="Every browser signed in to the map as you, this one too">Sign out everywhere</button></div>
