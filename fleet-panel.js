@@ -30,7 +30,7 @@ const HOME = 'https://pvcpc-org.github.io', PREVIEW = 'http://127.0.0.1:8790', H
 // Two switches (12-13): true shows "coming soon" in its place. SOON_SIGNIN: no GitHub sign-in, so the Fleet tab is the
 // signed-out preview only and no sign-in is read or kept. SOON_DL: no download link; whoever already runs the PC app from
 // its GitHub repo can still sign in and pair it.
-const SOON_SIGNIN = false, SOON_DL = true;
+const SOON_SIGNIN = false, SOON_DL = false;
 // the sign-in Worker; the local preview has its own, with its own key, so neither takes the other's sign-ins
 const API = location.origin === PREVIEW ? 'https://lsc4-signin-preview.billy-60b.workers.dev' : 'https://lsc4-signin.billy-60b.workers.dev';
 const HERE = document.currentScript.src;
@@ -136,9 +136,9 @@ async function readFeed() {
 
 // ---- the board: the portal's page (index.html); its buttons send commands to your PC ----
 const DL = SOON_DL ? '<a class="dl" aria-disabled="true">Download coming soon</a>'
-  : '<a class="dl" href="https://github.com/MaliceDevelops/lsc4-fleet/archive/refs/heads/main.zip">Download the PC app</a>';
+  : '<a class="dl" href="https://github.com/MaliceDevelops/lsc4-fleet/releases/latest" target="_blank" rel="noopener noreferrer">Download the PC app</a>';
 const DL_NOTE = SOON_DL ? (SOON_SIGNIN ? 'The PC app and sign-in open here soon.' : 'The download opens here soon. Already running lsc4-fleet from its GitHub repo? Turn on <b>Show my board on the LSC4 map</b> on its settings page, then sign in here and pair it.')
-  : 'The download is private for now: if GitHub shows 404, sign in to GitHub, or ask Malice for access.';
+  : 'Opens the newest release on GitHub: under Assets, pick <b>Source code (zip)</b>.';
 const SIGNIN = SOON_SIGNIN ? `disabled title="Sign-in opens here soon">${GH}Sign in coming soon`   // (the rest of a sign-in button)
   : `title="Sign in with your GitHub account to see your own board">${GH}Sign in with GitHub`;
 const BOARD =`<div id="bg" aria-hidden="true"></div>
