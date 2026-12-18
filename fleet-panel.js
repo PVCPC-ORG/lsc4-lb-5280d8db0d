@@ -725,7 +725,7 @@ function drawWarnings(S, w) {
   }
   for (const s of S.usage?.subscriptions || []) for (const x of s.windows || []) if (x.limited) w.push(`${s.name}: its ${String(x.label).toLowerCase()} usage limit is reached${+x.resets > 0 ? '; it resets ' + hhmm(+x.resets, true) : ''}.`);
   if (S.setup?.draining) w.push('Finishing the batches in hand: your fleet claims no more and stops when they are done. Start fleet takes this away.');
-  if (S.pc && !S.setup?.pub) w.push({ html: "Your PC's lsc4-fleet is older than this board: <a href=\"https://github.com/MaliceDevelops/lsc4-fleet/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">download the newest release</a> (Source code (zip), unzip it over your copy) and run start.cmd again. From 1.1.0 on, Settings \u2192 Update on your PC does this for you." });
+  if (S.pc && !S.setup?.pub) w.push({ html: "Your PC's lsc4-fleet is older than this board: <a href=\"https://github.com/MaliceDevelops/lsc4-fleet/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">download the newest release</a> (Source code (zip), unzip it over your copy) and run start.cmd again. From 1.1.0 on, Settings \u2192 Update on your PC does this for you. If this board is days old, your PC is signed out of the map: <button type=\"button\" data-pair>Pair a PC</button> and type the code on your PC's Settings page. <span class=\"paircode\">" + pairText() + "</span>" });
   if (S.setup?.agents && !S.setup.agents.length) w.push('No agents set up yet: press Settings, then Add an agent.');
   $('#warn').hidden = !w.length;
   $('#warn').innerHTML = w.map(x => `<div>${x.html ?? esc(x)}</div>`).join('');   // {html} only for our own fixed text
