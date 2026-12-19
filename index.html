@@ -442,7 +442,7 @@ body.statson #flow #live:not(#_):not(#__):not(#___){min-height:0;padding:0!impor
 </style>
 </head>
 <body>
-<div class="bar" id="tools"><div class="seg" id="view"><button aria-pressed="true" title="The map: every function of the game as a box, as big as its code">Map</button></div><div class="seg" id="rc" title="Rust progress, or how much of the game our C++ matches byte for byte"><button aria-pressed="true">Rust<span class="tl2"> progress</span></button><button aria-pressed="false"><span class="tl2">Matched </span>C++</button></div><span id="vslot"><label class="key" id="mfl"><input type="checkbox" id="mflags"> matched flags</label><label class="key off" id="rop" title="How strongly the Rust map's colours show under the Matched C++ view: 0% is grey">Rust colours <input type="range" id="ropr" min="0" max="100" step="5" value="15" style="width:90px"><span id="ropv" style="min-width:2.8em">15%</span></label></span><div class="seg" id="tabs"><button aria-pressed="true">Map</button><button aria-pressed="false">Legend</button></div><button id="more" aria-expanded="false" title="The search box, zoom and filters" onclick="var T=this.parentNode,d=document,on=T.classList.toggle('more');this.setAttribute('aria-expanded',on);this.classList.toggle('act',!on&amp;&amp;!!(d.getElementById('find').value||d.getElementById('only').selectedIndex>0||d.querySelector('#drb [aria-pressed=&quot;true&quot;]')))"><span class="mw">Search &amp; filters</span><span class="mn">Filters</span></button><label class="key">Show only <select id="only"><option value="">everything</option><option value="5">machine-translated</option><option value="6">weak</option><option value="9">group test only</option><option value="7">raw memory</option><option value="10">no named version</option><option value="8">old copy still in use</option><option value="2">proven</option><option value="short">shortcuts</option></select></label>
+<div class="bar" id="tools"><div class="seg" id="view"><button aria-pressed="true" title="The map: every function of the game as a box, as big as its code">Map</button></div><div class="seg" id="rc" title="Rust progress, or how much of the game our C++ matches byte for byte"><button aria-pressed="false">Rust<span class="tl2"> progress</span></button><button aria-pressed="true"><span class="tl2">Matched </span>C++</button></div><span id="vslot"><label class="key" id="mfl"><input type="checkbox" id="mflags"> matched flags</label><label class="key off" id="rop" title="How strongly the Rust map's colours show under the Matched C++ view: 0% is grey">Rust colours <input type="range" id="ropr" min="0" max="100" step="5" value="15" style="width:90px"><span id="ropv" style="min-width:2.8em">15%</span></label></span><div class="seg" id="tabs"><button aria-pressed="true">Map</button><button aria-pressed="false">Legend</button></div><button id="more" aria-expanded="false" title="The search box, zoom and filters" onclick="var T=this.parentNode,d=document,on=T.classList.toggle('more');this.setAttribute('aria-expanded',on);this.classList.toggle('act',!on&amp;&amp;!!(d.getElementById('find').value||d.getElementById('only').selectedIndex>0||d.querySelector('#drb [aria-pressed=&quot;true&quot;]')))"><span class="mw">Search &amp; filters</span><span class="mn">Filters</span></button><label class="key">Show only <select id="only"><option value="">everything</option><option value="5">machine-translated</option><option value="6">weak</option><option value="9">group test only</option><option value="7">raw memory</option><option value="10">no named version</option><option value="8">old copy still in use</option><option value="2">proven</option><option value="short">shortcuts</option></select></label>
   <label class="key">Zoom <input type="range" id="zr" min="1" max="8" step="0.05" value="1" list="zticks" title="Left end: fit to screen · then up to 8×" style="width:200px"><datalist id="zticks"><option value="1"></option></datalist><span id="zrv" style="min-width:6.5em">Fit to screen</span></label><select id="zoom" hidden><option value="1" selected>1</option><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option></select>
   <button id="all" hidden title="Back to the full map">All systems</button>
   <input id="find" placeholder="Find an address (82140060) or a name" autocomplete="off">
@@ -1604,6 +1604,7 @@ keyed.forEach(g=>{
   document.getElementById('syslist').appendChild(li);
 });
 document.getElementById('systems').hidden=!keyed.length;
+document.querySelectorAll('#rc button')[1].onclick();   // the page opens on Matched C++, Rust progress one click away (billy 12-19)
 draw();
 </script>
 <!-- The leaderboard page's Flow tab (a sidebar of systems and a chart of where every byte stands) and the lines under
@@ -1722,7 +1723,7 @@ if(DATA.lb){ (()=>{
     for(const i of s.fns){ const f=F[i]; s.b+=f[1]; s.st[f[2]]+=f[1]; if(fin(f[2])){ s.rb+=f[1]; s.rn++; } if(CP[i]===1){ s.cb+=f[1]; s.cn++; } else if(CP[i]===2) s.kb+=f[1]; }
     return s; }).filter(s=>s.fns.length);
   const ALL=SYS.reduce((n,s)=>n+s.b,0);
-  let mode='rust', sort='big', q='', hideDone=false, hideNone=false, sel='', filt=null; const openS=new Set();   // sel: the system the chart is zoomed into, or none
+  let mode='cpp', sort='big', q='', hideDone=false, hideNone=false, sel='', filt=null; const openS=new Set();   // sel: the system the chart is zoomed into, or none
 
   {   // the lines under Live's and the leaderboards' titles (the map's own line is set above, on both pages)
     const lv=document.querySelector('#live .top'); if(lv) lv.after(what('',"What the agents are doing right now: what they wrote, the latest claims, pull requests, checks and merges, and who is on what.",''));
@@ -2102,6 +2103,11 @@ button:hover:not(:disabled):not([aria-pressed="true"]){border-color:var(--muted)
   html:not([id^="tmb"]) #tools :is(#view,#livet,#flowt) button:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
   html:not([id^="tmb"]) #tools :is(#view,#livet,#flowt) button[aria-pressed="true"]{color:var(--acc);background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.28),0 0 0 1px var(--hair)}
   html:not([id^="tmb"]) #tools:has(:is(#livet,#flowt) [aria-pressed="true"]) #view button[aria-pressed="true"]:not(:hover){color:var(--muted);background:none;box-shadow:none}
+  html:not([id^="tmb"]) #tools #rc{gap:2px;padding:3px;border:1px solid var(--hair);border-radius:10px;background:var(--soft);overflow:visible}   /* Rust | C++: the tab row's switch (billy 12-19) */
+  html:not([id^="tmb"]) #tools #rc button{margin:0;padding:5px 14px;border:0;border-radius:var(--rb);background:none;box-shadow:none;color:var(--muted);font-weight:600;transition:background .12s,color .12s}
+  html:not([id^="tmb"]) #tools #rc button:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+  html:not([id^="tmb"]) #tools #rc button[aria-pressed="true"]{color:var(--acc);background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.28),0 0 0 1px var(--hair)}
+  html:not([id^="tmb"]) #tools #rc button:nth-child(2)[aria-pressed="true"]{color:#fff;background:var(--matched);box-shadow:0 1px 3px rgba(0,0,0,.28)}
   html:not([id^="tmb"]) #tmb{top:10px;height:37px;display:flex;align-items:center;gap:6px}   /* the look picker sits level with the switch */
   html:not([id^="tmb"]) #tools :is(#vslot,#tools>label.key:not(#tmb)){order:-4}
   html:not([id^="tmb"]) #tools #vslot{display:flex;gap:12px;margin-left:8px}html:not([id^="tmb"]) #tools #vslot>.off{display:none}
