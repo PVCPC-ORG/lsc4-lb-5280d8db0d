@@ -458,7 +458,7 @@ body.statson #flow #live:not(#_):not(#__):not(#___){min-height:0;padding:0!impor
 <header>
 <h1 id="title"></h1>
 <div id="cppside" hidden><div id="hero2" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:4px 0 12px" title="Why code first: each box on the map is as big as its function's code, so this is how much of the map is blue. Small functions tend to get matched first, so the share of functions runs ahead of the share of code."><div id="big2" style="font-size:44px;font-weight:750;letter-spacing:-.02em;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums"></div><div><div id="bigline2" style="font-weight:600">of the game's code matches byte for byte</div><div id="bigsub2" style="color:var(--muted)"></div></div></div>
-<p style="color:var(--muted);margin:6px 0 10px">Matched = our C++ for that function builds to exactly the game's instructions. Nothing in it is left to test: it is the game's code. In parentheses: the share without the SDK and linker functions, which have no C++ to write.</p>
+<p style="color:var(--muted);margin:6px 0 10px">Matched = our C++ for that function builds to exactly the game's instructions. Nothing in it is left to test: it is the game's code. Not counted: SDK and linker functions, which have no C++ to write. In parentheses: the share with them counted as not matched.</p>
 <div id="cppbar" role="img"></div>
 <table class="lg cppl"><tbody id="cpprows"></tbody></table></div>
 <div id="hero"><div id="big"></div><div id="bigtxt"><div id="bigline"></div><div id="bigsub"></div></div></div>
@@ -1191,13 +1191,13 @@ const status=f=>STATUS[f[2]]+(f[2]===5&&f[12]?', checked':'');
     for(const h of document.querySelectorAll('header h3.sh')) if(!/Reading the map/.test(h.textContent)){ RUSTSIDE.push(h); for(let e=h.nextElementSibling;e&&e.tagName!=='H3';e=e.nextElementSibling) RUSTSIDE.push(e); }
     { let n=0, mb=0, ab=0, kn=0, kb=0; for(const f of F){ if(f[2]===4) continue; ab+=f[1]; if(MATCHED.has(f[0])){ n++; mb+=f[1]; } else if(SDK.has(f[0])){ kn++; kb+=f[1]; } }
       // n counts the same functions as nf and the Flow tab (nothing-to-port ones left out); MATCHED.size also held rows outside them
-      const pc=(a,b)=>(100*a/b).toFixed(2)+'%', sw=c=>'<i style="background:'+c+'"></i>';
-      document.getElementById('big2').textContent=document.getElementById('pctn2').textContent=pc(mb,ab); // in parentheses: the share without SDK and linker code, which has no C++ to write (rounded down: 100% only when none is left)
-      const real=(a,b)=>' <span style="font-size:.55em" title="Without the SDK and linker functions, which have no C++ to write">('+(a===b?'100':(Math.floor(1e4*a/b)/100).toFixed(2))+'%)</span>'; document.getElementById('big2').insertAdjacentHTML('beforeend',real(mb,ab-kb)); document.getElementById('bigsub2').innerHTML='<b style="font-size:26px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">'+pc(n,nf)+real(n,nf-kn)+'</b> <span style="color:var(--ink);font-weight:600">of its functions</span> · '+n.toLocaleString()+' of '+nf.toLocaleString();
+      const p0=(a,b)=>(100*a/b).toFixed(2)+'%', pc=(a,b)=>a===b?'100%':a>0&&a/b<1e-4?'<0.01%':(Math.floor(1e4*a/b)/100).toFixed(2)+'%', wb=ab-kb, wf=nf-kn, sw=c=>'<i style="background:'+c+'"></i>';
+      document.getElementById('big2').textContent=document.getElementById('pctn2').textContent=pc(mb,wb); // without SDK and linker code, which has no C++ to write (rounded down: 100% only when none is left); in parentheses: of all code
+      const all=(a,b)=>' <span style="font-size:.55em" title="Of all code: SDK and linker functions, which have no C++ to write, counted as not matched">('+p0(a,b)+')</span>'; document.getElementById('big2').insertAdjacentHTML('beforeend',all(mb,ab)); document.getElementById('bigsub2').innerHTML='<b style="font-size:26px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">'+pc(n,wf)+all(n,nf)+'</b> <span style="color:var(--ink);font-weight:600">of its functions</span> · '+n.toLocaleString()+' of '+wf.toLocaleString();
       const rows=[['var(--matched)','Matched','byte for byte',n,mb,1],['var(--sdk)','SDK or linker','no C++ to write',kn,kb,2],['var(--left)','Not matched yet','',nf-n-kn,ab-mb-kb,0]];
       // billy 12-15 (phone): one line of code share per kind, functions under it; the bar above shows the same code shares
-      document.getElementById('cpprows').innerHTML=rows.map(([c,l,d,k,b,cp])=>'<tr class="key"><td><div class="lab">'+sw(c)+'<span class="nm">'+l+'<b data-c="'+cp+'"></b></span>'+(d?'<span class="ds">'+d+'</span>':'')+'</div></td><td class="n"><div><span class="v">'+pc(b,ab)+'</span> <small>of code</small></div><div class="f"><b>'+pc(k,nf)+'</b> <small>of functions</small></div><div class="c">'+k.toLocaleString()+' function'+(k===1?'':'s')+'</div></td></tr>').join('');
-      const bar=document.getElementById('cppbar'); bar.innerHTML=rows.map(([c,l,,,b])=>'<i style="background:'+c+';flex-grow:'+b+'" title="'+l+': '+pc(b,ab)+' of the code"></i>').join(''); bar.setAttribute('aria-label',rows.map(([,l,,,b])=>l+' '+pc(b,ab)+' of the code').join(', ')); }
+      document.getElementById('cpprows').innerHTML=rows.map(([c,l,d,k,b,cp])=>'<tr class="key"><td><div class="lab">'+sw(c)+'<span class="nm">'+l+'<b data-c="'+cp+'"></b></span>'+(d?'<span class="ds">'+d+'</span>':'')+'</div></td><td class="n"><div>'+(cp===2?'<small>not counted</small></div>':'<span class="v">'+pc(b,wb)+'</span> <small>of code</small></div><div class="f"><b>'+pc(k,wf)+'</b> <small>of functions</small></div>')+'<div class="c">'+k.toLocaleString()+' function'+(k===1?'':'s')+'</div></td></tr>').join('');
+      const bar=document.getElementById('cppbar'); const br=rows.filter(r=>r[5]!==2); bar.innerHTML=br.map(([c,l,,,b])=>'<i style="background:'+c+';flex-grow:'+b+'" title="'+l+': '+pc(b,wb)+' of the code"></i>').join(''); bar.setAttribute('aria-label',br.map(([,l,,,b])=>l+' '+pc(b,wb)+' of the code').join(', ')); }
     // switching views moves and redraws nothing: the toolbar keeps its size (#vslot), the Rust tiles stay, and the C++
     // view is a layer over them, painted the first time and only shown or hidden after that
     const rop=document.getElementById('rop'), ropr=document.getElementById('ropr'), ropv=document.getElementById('ropv');
@@ -1243,7 +1243,7 @@ const kb=b=>Math.round(b/1024).toLocaleString();
 function sysline(gi){
   const g=G[gi];
   if(VIEW==='cpp'){ let mb=0, mn=0, kn=0; for(const i of g.fns){ if(F[i][2]===4) continue; if(CP[i]===1){ mn++; mb+=F[i][1]; } else if(CP[i]===2) kn++; }
-    return 'system '+g.name+': '+pct(g)+'% matched in C++ ('+kb(mb)+' of '+kb(g.base)+' KB, '+mn.toLocaleString()+' of '+g.nbase.toLocaleString()+' functions'+(kn?', '+kn.toLocaleString()+' more from the SDK or the linker':'')+')'; } let d=0; for(const i of g.fns) if(F[i][2]===2||F[i][2]===8) d+=F[i][1];
+    return 'system '+g.name+': '+pct(g)+'% matched in C++ ('+kb(mb)+' of '+kb(g.base-noCpp(g)[1])+' KB, '+mn.toLocaleString()+' of '+(g.nbase-kn).toLocaleString()+' functions'+(kn?', not counting '+kn.toLocaleString()+' from the SDK or the linker':'')+')'; } let d=0; for(const i of g.fns) if(F[i][2]===2||F[i][2]===8) d+=F[i][1];
   let a=0; for(const i of g.fns) if(F[i][13].length) a++;
   return 'system '+g.name+': '+pct(g)+'% finished ('+kb(d)+' of '+kb(g.base)+' KB, '+g.nbase.toLocaleString()+' functions'+(g.nbase<g.fns.length?', '+(g.fns.length-g.nbase).toLocaleString()+' more with nothing to port':'')+', '+a.toLocaleString()+' with assumptions)';
 }
@@ -1255,8 +1255,9 @@ function cut(t,w){
 }
 // how many of a system's functions are finished (dark green, outlined dark green), the ones the share counts
 const finished=g=>g.fns.reduce((n,i)=>n+(F[i][2]===2||F[i][2]===8),0);
+const noCpp=g=>{ let n=0,b=0; for(const i of g.fns) if(CP[i]===2&&F[i][2]!==4){ n++; b+=F[i][1]; } return [n,b]; };   // SDK and linker functions: no C++ to write, so not in a system's Matched C++ share
 function pct(g,v=VIEW){ const k=v==='cpp'?'pc':'pr';   // kept on the system (layout() makes them anew)
-  if(g[k]===undefined){ let d=0; for(const i of g.fns) if(v==='cpp'?CP[i]===1:(F[i][2]===2||F[i][2]===8)) d+=F[i][1]; g[k]=d>=g.base?100:Math.min(99,Math.round(100*d/g.base)); }
+  if(g[k]===undefined){ let d=0; for(const i of g.fns) if(v==='cpp'?CP[i]===1:(F[i][2]===2||F[i][2]===8)) d+=F[i][1]; const b=g.base-(v==='cpp'?noCpp(g)[1]:0); g[k]=d>=b?100:Math.min(99,Math.round(100*d/b)); }
   return g[k]; }
 
 let cx=MC, NS=1, VX0=0,VY0=0,VX1=1e9,VY1=1e9,VM=0;
@@ -1318,7 +1319,7 @@ function work(){
 function strip(g,g0,v){
     // the name and share, cut short with "…" when they don't fit the strip (click the name to read it whole); shown on
     // its own, the strip has it all and also counts its functions: finished ones of all of them
-    if(g0) { cx.font='600 '+14/S+'px '+MF; cx.fillStyle=css('ink'); cx.fillText(g.name+' '+pct(g,v)+'% · '+(v==='cpp'?g.fns.reduce((n,i)=>n+(CP[i]===1&&F[i][2]!==4),0):finished(g)).toLocaleString()+' / '+g.nbase.toLocaleString()+' functions'+(v==='cpp'?' matched':''),g.x,OY+2/S); }
+    if(g0) { cx.font='600 '+14/S+'px '+MF; cx.fillStyle=css('ink'); cx.fillText(g.name+' '+pct(g,v)+'% · '+(v==='cpp'?g.fns.reduce((n,i)=>n+(CP[i]===1&&F[i][2]!==4),0):finished(g)).toLocaleString()+' / '+(g.nbase-(v==='cpp'?noCpp(g)[0]:0)).toLocaleString()+' functions'+(v==='cpp'?' matched':''),g.x,OY+2/S); }
     // the name as a button (click it to show only this system): a rounded chip with a ⤢ after the name
     else if(g.label){ const u=NS/S; cx.font='600 '+13*u+'px '+MF;   // names: 13 px at Fit to screen, growing slower than the zoom, 2x at 4x (bgetsios)
       const t=cut(g.name+' '+pct(g,v)+'%',g.w-22*u); if(t){ const tw=cx.measureText(t+'  ⤢').width;
@@ -1748,17 +1749,19 @@ const what=(title,text,date,cls)=>{ const p=document.createElement('p'), e=(t,x)
 if(DATA.lb){ (()=>{
   const el=(t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!==undefined) e.textContent=x; return e; };
   const sv=(t,a)=>{ const e=document.createElementNS('http://www.w3.org/2000/svg',t); for(const k in a) e.setAttribute(k,a[k]); return e; };
-  const num=x=>x.toLocaleString(), size=b=>b>=1048576?(b/1048576).toFixed(2)+' MB':Math.round(b/1024).toLocaleString()+' KB', pc=(a,b)=>b?(100*a/b).toFixed(1)+'%':'0%';
+  const num=x=>x.toLocaleString(), size=b=>b>=1048576?(b/1048576).toFixed(2)+' MB':Math.round(b/1024).toLocaleString()+' KB', pc=(a,b)=>!b?'0%':a===b?'100%':a>0&&a/b<.0005?'<0.1%':Math.min(100*a/b,99.9).toFixed(1)+'%';   // 100% only when nothing is left
   // a status's colour (the map's own variables) and its short name, in the legend's words
   const SC=['left','ported','checked','noted','replaced','recomp','weak','overmem','oldcopy','unproven','unlinked','short','flat'];
   const SN=['Still to decompile','Written in Rust, not proven yet','Proven','Mentioned, not written yet','Nothing to port','Machine-translated','Own test, some paths never tried','On game memory','Proven, old copy still in use','Checked by a group test only','No named function yet','Proven, with a shortcut note','Flat: matched, proof owed'];
   const GRP=[['Finished','checked',[2,8]],['Proven, not finished','flat',[11,12]],['Written in Rust, not finished','ported',[1,5,6,9,7,10]],['Not written yet','left',[3,0]]];
   const fin=s=>s===2||s===8, hexa=a=>a.toString(16).toUpperCase(), fname=f=>f[14]||f[3]||'sub_'+hexa(f[0]);
   // every system, without the functions that have nothing to port (they are left out of every share on the map too)
-  const SYS=DATA.g.map(g=>{ const s={name:g[0],fns:g[6].filter(i=>F[i][2]!==4),st:new Array(13).fill(0),b:0,rb:0,rn:0,cb:0,cn:0,kb:0};
-    for(const i of s.fns){ const f=F[i]; s.b+=f[1]; s.st[f[2]]+=f[1]; if(fin(f[2])){ s.rb+=f[1]; s.rn++; } if(CP[i]===1){ s.cb+=f[1]; s.cn++; } else if(CP[i]===2) s.kb+=f[1]; }
+  const SYS=DATA.g.map(g=>{ const s={name:g[0],fns:g[6].filter(i=>F[i][2]!==4),st:new Array(13).fill(0),b:0,rb:0,rn:0,cb:0,cn:0,kb:0,kn:0};
+    for(const i of s.fns){ const f=F[i]; s.b+=f[1]; s.st[f[2]]+=f[1]; if(fin(f[2])){ s.rb+=f[1]; s.rn++; } if(CP[i]===1){ s.cb+=f[1]; s.cn++; } else if(CP[i]===2){ s.kb+=f[1]; s.kn++; } }
     return s; }).filter(s=>s.fns.length);
   const ALL=SYS.reduce((n,s)=>n+s.b,0);
+  // Matched C++ counts only code with C++ to write: SDK and linker functions are left out of its shares (Typ3Cast: 97% read as unfinished)
+  const wb=s=>mode==='cpp'?s.b-s.kb:s.b, wn=s=>s.fns.length-(mode==='cpp'?s.kn:0);
   let mode='cpp', sort='big', q='', hideDone=false, hideNone=false, sel='', filt=null; const openS=new Set();   // sel: the system the chart is zoomed into, or none
 
   {   // the lines under Live's and the leaderboards' titles (the map's own line is set above, on both pages)
@@ -1914,16 +1917,16 @@ if(DATA.lb){ (()=>{
       const fns=s.fns.filter(i=>{ if(filt&&!filt.test(i)) return false; if(hideDone&&done(i)) return false; if(hideNone&&none(i)) return false; if(sysHit) return true;
         const f=F[i], t=PCT[f[0]]; return hexa(f[0]).toLowerCase().startsWith(ql)||fname(f).toLowerCase().includes(ql)||!!t&&(String(t[0]).toLowerCase().includes(ql)||String(t[1]).toLowerCase().replace(/^0x/,'').replace(/^0+/,'').startsWith(ql.replace(/^0+/,'')||'0')); });
       if(fns.length) rows.push({s,fns,d:cpp?s.cb:s.rb,dn:cpp?s.cn:s.rn,hit:!sysHit}); }
-    const share=r=>r.d/r.s.b;
-    rows.sort(sort==='az'?(a,b)=>a.s.name.localeCompare(b.s.name):sort==='most'?(a,b)=>share(b)-share(a):sort==='least'?(a,b)=>share(a)-share(b):sort==='left'?(a,b)=>(b.s.b-b.d)-(a.s.b-a.d):(a,b)=>b.s.b-a.s.b);
+    const share=r=>wb(r.s)?r.d/wb(r.s):1;
+    rows.sort(sort==='az'?(a,b)=>a.s.name.localeCompare(b.s.name):sort==='most'?(a,b)=>share(b)-share(a):sort==='least'?(a,b)=>share(a)-share(b):sort==='left'?(a,b)=>(wb(b.s)-b.d)-(wb(a.s)-a.d):(a,b)=>wb(b.s)-wb(a.s));
     Q('.fchip').hidden=!filt; if(filt) Q('.fchip span').textContent='Only: '+filt.label;
     Q('.side .label em').textContent=rows.length+' of '+SYS.length; list.textContent='';
     if(!rows.length) list.append(el('div','none','Nothing matches.'));
     for(const r of rows){ const s=r.s, box=el('div','sys'), h=el('button','sh'), bar=el('span','bar'), fill=el('i'), ct=el('span','ct'), go=el('a','','show on map');
       const isOpen=openS.has(s.name)||(r.hit&&rows.length<=6);
       h.setAttribute('aria-expanded',isOpen); h.style.setProperty('--dc',cpp?'var(--matched)':'var(--checked)'); fill.style.width=(100*share(r)).toFixed(2)+'%'; bar.append(fill);
-      ct.append(el('span','',(filt?num(r.fns.length)+' of these · ':'')+num(r.dn)+' / '+num(s.fns.length)+' functions · '+size(s.b)),go); go.href='#'; go.onclick=ev=>{ ev.preventDefault(); ev.stopPropagation(); showSys(s.name); };
-      h.append(el('span','ar','▶'),el('span','nm',s.name),el('span','pc',pc(r.d,s.b)),bar,ct); h.title=(cpp?'matched':'finished')+': '+pc(r.d,s.b)+' of its code';
+      ct.append(el('span','',(filt?num(r.fns.length)+' of these · ':'')+(wn(s)?num(r.dn)+' / '+num(wn(s))+' functions · '+size(wb(s)):'no C++ to write')),go); go.href='#'; go.onclick=ev=>{ ev.preventDefault(); ev.stopPropagation(); showSys(s.name); };
+      h.append(el('span','ar','▶'),el('span','nm',s.name),el('span','pc',wn(s)?pc(r.d,wb(s)):''),bar,ct); h.title=(cpp?'matched':'finished')+': '+(wn(s)?pc(r.d,wb(s)):'none')+' of its code';
       if(sel===s.name) box.classList.add('on');
       // a row: open its functions and zoom the chart into it; again: shut it and zoom back out. The map is only behind "show on map"
       h.onclick=()=>{ if(openS.has(s.name)){ openS.delete(s.name); if(sel===s.name){ zoom(''); return; } side(); } else zoom(s.name); }; box.append(h);
@@ -1959,12 +1962,12 @@ if(DATA.lb){ (()=>{
     for(const t of gt.querySelectorAll('text:not(.ch)')){ const b=t.getBBox(); gt.insertBefore(sv('rect',{class:'lp',x:b.x-4,y:b.y-1,width:b.width+8,height:b.height+2,rx:4}),t); } }
 
   function draw2(){
-    const SCO=sel?SYS.filter(s=>s.name===sel):SYS, TOT=SCO.reduce((n,s)=>n+s.b,0), TFN=SCO.reduce((n,s)=>n+s.fns.length,0), what=sel||'the game\'s code';
-    const cpp=mode==='cpp', TOPN=13, by=[...SCO].sort((a,b)=>b.b-a.b), top=by.slice(0,TOPN), rest=by.slice(TOPN);
+    const SCO=(sel?SYS.filter(s=>s.name===sel):SYS).filter(s=>wn(s)), TOT=SCO.reduce((n,s)=>n+wb(s),0), TFN=SCO.reduce((n,s)=>n+wn(s),0), what=sel||'the game\'s code';
+    const cpp=mode==='cpp', TOPN=13, by=[...SCO].sort((a,b)=>wb(b)-wb(a)), top=by.slice(0,TOPN), rest=by.slice(TOPN);
     const root={label:'The game\'s code',v:TOT,c:'var(--muted)',sub:num(TFN)+' functions',short:'All code'}, links=[];
     const sum=(ss,f)=>ss.reduce((n,s)=>n+f(s),0);
-    const sysN=top.map(s=>({label:s.name,v:s.b,c:'var(--muted)',ss:[s],sub:num(s.fns.length)+' functions · click: '+(sel?'back to the whole game':'zoom the chart into it'),go:()=>zoom(sel?'':s.name)}));
-    if(rest.length) sysN.push({label:rest.length+' smaller systems',v:sum(rest,s=>s.b),c:'var(--muted)',ss:rest,sub:rest.map(s=>s.name).join(', ')});
+    const sysN=top.map(s=>({label:s.name,v:wb(s),c:'var(--muted)',ss:[s],sub:num(wn(s))+' functions · click: '+(sel?'back to the whole game':'zoom the chart into it'),go:()=>zoom(sel?'':s.name)}));
+    if(rest.length) sysN.push({label:rest.length+' smaller systems',v:sum(rest,wb),c:'var(--muted)',ss:rest,sub:rest.map(s=>s.name).join(', ')});
     if(!sel) for(const n of sysN) links.push({a:root,b:n,v:n.v,c:'var(--line)'});
     let c2, c3, heads, big, line, sub, cap;
     if(!cpp){
@@ -1976,8 +1979,8 @@ if(DATA.lb){ (()=>{
       big=pc(d,TOT); line='of '+what+' is finished in Rust'; sub=size(d)+' of '+size(TOT)+' · '+num(dn)+' of '+num(TFN)+' functions ('+pc(dn,TFN)+')';
       cap='Every byte of the game\'s code, from the whole game through its system to where it stands. A ribbon is as thick as the code it carries, so big functions count for more than small ones (that is why this share is lower than the share of functions). Only the right half is coloured, in the map\'s own colours. Hover anything for its size. Click a system (its block here, or its row in the list) to zoom the chart into it, and again to zoom back out. Click a block on the right to list only those functions. "Show on map" opens the map. Functions with nothing to port are left out, as on the map.';
     } else {
-      const M={label:'Matched',key:'c1',test:i=>CP[i]===1,sub:'click: list only these',c:'var(--matched)',v:sum(SCO,s=>s.cb),f:s=>s.cb}, K={label:'No C++ to write',key:'c2',test:i=>CP[i]===2,sub:'click: list only these',c:'var(--sdk)',v:sum(SCO,s=>s.kb),f:s=>s.kb}, U={label:'Not matched yet',key:'c0',test:i=>CP[i]===0,sub:'click: list only these',c:'var(--left)',v:TOT-sum(SCO,s=>s.cb+s.kb),f:s=>s.b-s.cb-s.kb};
-      c2=[M,U,K].filter(n=>n.v); c3=[];
+      const M={label:'Matched',key:'c1',test:i=>CP[i]===1,sub:'click: list only these',c:'var(--matched)',v:sum(SCO,s=>s.cb),f:s=>s.cb}, K={label:'No C++ to write',key:'c2',test:i=>CP[i]===2,sub:'click: list only these',c:'var(--sdk)',v:sum(SCO,s=>s.kb),f:s=>s.kb}, U={label:'Not matched yet',key:'c0',test:i=>CP[i]===0,sub:'click: list only these',c:'var(--left)',v:TOT-sum(SCO,s=>s.cb),f:s=>wb(s)-s.cb};
+      c2=[M,U].filter(n=>n.v); c3=[];
       for(const n of sysN) for(const g of c2){ const v=sum(n.ss,g.f); if(v) links.push({a:n,b:g,v,c:g.c}); }
       // matched code by who matched it: the Matched C++ leaderboard's own rows [name, functions, bytes]; what those rows do not cover is shown as such
       const rows=(sel?[]:(DATA.lbc||{}).rows||[]).map(r=>[r[0],r[2],r[1]]).sort((a,b)=>b[1]-a[1]), TOPC=8; let used=0;
@@ -1986,7 +1989,8 @@ if(DATA.lb){ (()=>{
       if(rows.length&&M.v-used>0) c3.push({label:'not on the leaderboard',v:M.v-used,c:'var(--left)'});
       for(const n of c3) links.push({a:M,b:n,v:n.v,c:'var(--matched)'});
       const dn=sum(SCO,s=>s.cn); heads=['Game','System','Matched in C++?','Who matched it'];
-      big=pc(M.v,TOT); line='of '+what+' is matched byte for byte in C++'; sub=size(M.v)+' of '+size(TOT)+' · '+num(dn)+' of '+num(TFN)+' functions ('+pc(dn,TFN)+')';
+      const p2=(a,b)=>a===b?'100%':(Math.floor(1e4*a/b)/100).toFixed(2)+'%', nk=sum(SYS.filter(s=>!sel||s.name===sel),s=>s.kn);
+      big=p2(M.v,TOT); line='of '+what+' is matched byte for byte in C++'; sub=size(M.v)+' of '+size(TOT)+' · '+num(dn)+' of '+num(TFN)+' functions'+(nk?' · not counting '+num(nk)+' SDK and linker functions, which have no C++ to write':'');
       cap='Every byte of the game\'s code, from the whole game through its system to whether our C++ builds to exactly the game\'s instructions, then who matched it. A ribbon is as thick as the code it carries. Hover anything for its size. Click a system (its block here, or its row in the list) to zoom the chart into it, and again to zoom back out. Click a block on the right to list only those functions. "Show on map" opens the map. Functions with nothing to port are left out, as on the map.';
     }
     Q('.big').textContent=big; Q('.txt b').textContent=line; Q('.txt span').textContent=sub; Q('.cap').textContent=cap;
