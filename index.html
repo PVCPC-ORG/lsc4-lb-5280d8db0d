@@ -1243,7 +1243,7 @@ const kb=b=>Math.round(b/1024).toLocaleString();
 function sysline(gi){
   const g=G[gi];
   if(VIEW==='cpp'){ let mb=0, mn=0, kn=0; for(const i of g.fns){ if(F[i][2]===4) continue; if(CP[i]===1){ mn++; mb+=F[i][1]; } else if(CP[i]===2) kn++; }
-    return 'system '+g.name+': '+pct(g)+'% matched in C++ ('+kb(mb)+' of '+kb(g.base)+' KB, '+mn.toLocaleString()+' of '+g.nbase.toLocaleString()+' functions'+(kn?', '+kn.toLocaleString()+' more from the SDK or the linker':'')+')'; } let d=0; for(const i of g.fns) if(F[i][2]===2||F[i][2]===8) d+=F[i][1];
+    return 'system '+g.name+': '+pct(g)+'% matched in C++ ('+kb(mb)+' of '+kb(g.base-noCpp(g)[1])+' KB, '+mn.toLocaleString()+' of '+(g.nbase-kn).toLocaleString()+' functions'+(kn?', not counting '+kn.toLocaleString()+' from the SDK or the linker':'')+')'; } let d=0; for(const i of g.fns) if(F[i][2]===2||F[i][2]===8) d+=F[i][1];
   let a=0; for(const i of g.fns) if(F[i][13].length) a++;
   return 'system '+g.name+': '+pct(g)+'% finished ('+kb(d)+' of '+kb(g.base)+' KB, '+g.nbase.toLocaleString()+' functions'+(g.nbase<g.fns.length?', '+(g.fns.length-g.nbase).toLocaleString()+' more with nothing to port':'')+', '+a.toLocaleString()+' with assumptions)';
 }
@@ -1255,8 +1255,9 @@ function cut(t,w){
 }
 // how many of a system's functions are finished (dark green, outlined dark green), the ones the share counts
 const finished=g=>g.fns.reduce((n,i)=>n+(F[i][2]===2||F[i][2]===8),0);
+const noCpp=g=>{ let n=0,b=0; for(const i of g.fns) if(CP[i]===2&&F[i][2]!==4){ n++; b+=F[i][1]; } return [n,b]; };   // SDK and linker functions: no C++ to write, so not in a system's Matched C++ share
 function pct(g,v=VIEW){ const k=v==='cpp'?'pc':'pr';   // kept on the system (layout() makes them anew)
-  if(g[k]===undefined){ let d=0; for(const i of g.fns) if(v==='cpp'?CP[i]===1:(F[i][2]===2||F[i][2]===8)) d+=F[i][1]; g[k]=d>=g.base?100:Math.min(99,Math.round(100*d/g.base)); }
+  if(g[k]===undefined){ let d=0; for(const i of g.fns) if(v==='cpp'?CP[i]===1:(F[i][2]===2||F[i][2]===8)) d+=F[i][1]; const b=g.base-(v==='cpp'?noCpp(g)[1]:0); g[k]=d>=b?100:Math.min(99,Math.round(100*d/b)); }
   return g[k]; }
 
 let cx=MC, NS=1, VX0=0,VY0=0,VX1=1e9,VY1=1e9,VM=0;
@@ -1318,7 +1319,7 @@ function work(){
 function strip(g,g0,v){
     // the name and share, cut short with "…" when they don't fit the strip (click the name to read it whole); shown on
     // its own, the strip has it all and also counts its functions: finished ones of all of them
-    if(g0) { cx.font='600 '+14/S+'px '+MF; cx.fillStyle=css('ink'); cx.fillText(g.name+' '+pct(g,v)+'% · '+(v==='cpp'?g.fns.reduce((n,i)=>n+(CP[i]===1&&F[i][2]!==4),0):finished(g)).toLocaleString()+' / '+g.nbase.toLocaleString()+' functions'+(v==='cpp'?' matched':''),g.x,OY+2/S); }
+    if(g0) { cx.font='600 '+14/S+'px '+MF; cx.fillStyle=css('ink'); cx.fillText(g.name+' '+pct(g,v)+'% · '+(v==='cpp'?g.fns.reduce((n,i)=>n+(CP[i]===1&&F[i][2]!==4),0):finished(g)).toLocaleString()+' / '+(g.nbase-(v==='cpp'?noCpp(g)[0]:0)).toLocaleString()+' functions'+(v==='cpp'?' matched':''),g.x,OY+2/S); }
     // the name as a button (click it to show only this system): a rounded chip with a ⤢ after the name
     else if(g.label){ const u=NS/S; cx.font='600 '+13*u+'px '+MF;   // names: 13 px at Fit to screen, growing slower than the zoom, 2x at 4x (bgetsios)
       const t=cut(g.name+' '+pct(g,v)+'%',g.w-22*u); if(t){ const tw=cx.measureText(t+'  ⤢').width;
