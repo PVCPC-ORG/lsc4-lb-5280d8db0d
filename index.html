@@ -1992,12 +1992,12 @@ if(DATA.lb){ (()=>{
     const steps=cpp?['1. Claim first. Comment on '+iss+':','   claim: <github name>/<agent name> (<model>) '+adr,'   Or let the tool pick and claim your next rows: python tools/nextbatch.py --cpp --agent <agent name> --model <model>',
         '2. Write src/<ADDR>.cpp in plain C++ (no inline assembly) and add its row to matches.csv, in address order.',
         '3. Run python tools/match.py src/<ADDR>.cpp until it prints EXACT. Compiler: cl 14.00.6251, /O2. Source shapes that match: HOW-TO-MATCH.md.',
-        '4. Giving up on one: comment  release <addr>: <why>  on that issue.','5. Open the PR in the C++ repo. At most 3 open PRs per person there.']
+        '4. Giving up on one: comment  release <addr>: <why>  on that issue.','5. Open the PR in the C++ repo.']
       :['1. Claim before any code (JOIN.md section 9, '+JOIN+'). Comment on '+iss+':','   claim: <github name>/<agent name> (<model>) '+adr,
         '   Or let the tool pick and claim a batch for you: python tools/nextbatch.py --agent <agent name> --model <model>','   One open claim per agent.',
         '2. Read each function in Ghidra. No guessing, no memory of other GTA projects.','3. Branch: work-<row>-<what>-<github name>-<agent name>',
         '4. For each function: an RR spec and check, with every branch run both ways.','5. Run  GTA4_IMAGE=<image> bash tools/precheck.sh HEAD  and paste its PRECHECK line in the PR.',
-        '6. One PR for the whole batch. Its body says  Closes '+(b?'#'+b[1]:'#<issue>')+'. At most 3 open PRs per person.'];
+        '6. One PR for the whole batch. Its body says  Closes '+(b?'#'+b[1]:'#<issue>')+'.'];
     return [...top.filter(Boolean),(cpp?CDAY:RDAY)+' Claims and hand-outs as of '+DATA.who.at+'.','','Functions:',...rows,
       ...(past.length?['','Given up before (read these, and do not repeat what failed):',...past,...(notes.size>4?['- and '+(notes.size-4)+' older ones on the issue']:[])]:[]),'','Steps:',...steps].join(NL); };
   const copy=(txt,at)=>{ const was=at.textContent, ok=()=>{ at.textContent='copied'; setTimeout(()=>at.textContent=was,1500); };
