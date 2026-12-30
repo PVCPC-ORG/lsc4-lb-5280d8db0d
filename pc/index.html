@@ -30,7 +30,7 @@ h1{font-size:26px;line-height:1.2;margin:0 0 8px}h2{font-size:19px;line-height:1
 .r{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-weight:600}
 #big{font-size:44px;line-height:1.1;font-weight:750;margin:10px 0 2px}#top .lead{margin:0}#mainbar{height:14px;gap:1px;margin:14px 0 10px}
 #legend>*{display:grid;grid-template-columns:14px minmax(0,1fr) 62px 58px;gap:0 8px;align-items:baseline;width:100%;padding:6px 6px;border-radius:0;font-size:14px;text-align:left}
-#legend>div{padding-top:14px;font-weight:700}#legend>div>:first-child{grid-column:1/3}#legend>.head{padding:0 6px;color:var(--muted);font-size:12px;font-weight:400}#legend>.all{padding:9px 6px;border-top:2px solid var(--line);border-bottom:2px solid var(--line);margin-bottom:6px}
+#legend>div{padding-top:14px;font-weight:700}#legend>div>:first-child{grid-column:1/3}#legend>div>small{grid-column:1/-1}#legend>.head{padding:0 6px;color:var(--muted);font-size:12px;font-weight:400}#legend>.all{padding:9px 6px;border-top:2px solid var(--line);border-bottom:2px solid var(--line);margin-bottom:6px}
 #legend button{background:none;border:0;border-top:1px solid var(--line);font-weight:600}#legend button:hover{background:var(--soft)}#legend button[aria-pressed=true]{background:var(--soft);box-shadow:inset 3px 0 0 var(--acc)}
 #legend i{width:14px;height:14px;border-radius:3px;align-self:start;margin-top:4px}#legend i.locked{background-image:repeating-linear-gradient(45deg,var(--hatch) 0 2px,transparent 2px 5px)}
 #legend small{grid-column:2/-1;font-weight:400}#legend .n{text-align:right}
@@ -93,16 +93,16 @@ footer{padding:0 18px 90px;max-width:1440px;margin:auto}
 <details id="ask"><summary>Read the prompt</summary><pre></pre></details></section>
 <div id="side">
 <section id="top"><h1>Rockstar's PC version</h1>
-<div id="big"></div><p class="lead"><b>of the game's code is written as PC source</b></p><p class="mu" id="pct"></p>
+<div id="big"></div><p class="lead"><b>of the game's code is written as readable PC code</b></p><p class="mu" id="pct"></p>
 <div class="bar" id="mainbar" role="img"></div><div id="legend"></div>
 <p class="mu" style="margin:12px 0 0">These are the colours of the map. Click a line to see only its boxes.</p>
-<p style="margin:12px 0 0">We have readable source code of the Xbox 360 version. Now we write Rockstar's PC version the same way. <a href="#list">See what Rockstar changed for PC</a>.</p>
+<p style="margin:12px 0 0">We have readable source code of the Xbox 360 version. Now we write the code of Rockstar's PC version the same way. <a href="#list">See what Rockstar changed for PC</a>.</p>
 <p class="mu" style="margin:8px 0 0">The PC port we are building ourselves from the Xbox code is another project, the repo LSC4-PC.</p></section>
 <section id="board" hidden><h2>Top contributors</h2><div id="people"></div></section>
 <section id="jobs"><h2>The jobs</h2><div id="bars"></div></section>
 <section id="what"><h2>What is this?</h2></section>
 </div>
-<section id="mapbox"><h2>The map of the PC game</h2><p class="mu">Each box is one function (a small piece of the program), as big as its code. Blue is written. Green, pink and yellow are still to write. <span id="how"></span></p>
+<section id="mapbox"><h2>The map of the PC game</h2><p class="mu">Each box is one function (a small piece of the program), as big as its code. Blue is written: readable PC code. Green, pink and yellow have no PC code yet. <span id="how"></span></p>
 <div class="tools"><input id="find" type="search" placeholder="Find a name or an address" aria-label="Find a function by name or address"><button id="back" hidden>← Whole map</button></div><p id="where" hidden></p>
 <div id="map"><canvas role="img" aria-label="Map of all functions of the PC game"></canvas></div></section>
 <section id="list"><h2>What Rockstar changed for PC <span class="mu n" id="lc" role="status"></span></h2>
@@ -120,7 +120,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'), plural=(n
 const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 const A=new Uint32Array(raw(DATA.a)), S=new Uint32Array(raw(DATA.s)), K=new Uint8Array(raw(DATA.k)), N=A.length;
 const KIND=DATA.kinds.map(k=>k[0]), LABEL={matched:'Exact',steps:'Same steps',same:'Same as on Xbox',changed:'Changed for PC',new:'Only on PC',unclear:'Not clear yet',given:'Not written by hand',locked:'Locked'};
-const MEANS={matched:"builds to exactly Rockstar's code",steps:'only the order or the registers differ',same:'our Xbox code is right for PC too',changed:'Rockstar changed it, we wrote down what',new:"our Xbox code doesn't have it",unclear:"nobody has compared it, or the reader couldn't tell",given:'from a library, or made by the compiler itself',locked:'copy protection: nobody can read it'};
+const MEANS={matched:"builds to exactly Rockstar's code",steps:'does the same, but not byte for byte',same:'our Xbox code is right for PC, it has to be carried over',changed:'our Xbox code needs a change, we wrote down what',new:"our Xbox code doesn't have it",unclear:"nobody has compared it, or the reader couldn't tell",given:'from a library, or made by the compiler itself',locked:'copy protection: nobody can read it'};
 const FOLDER=DATA.folders.map(f=>f.startsWith('rage-')?'engine: '+f.slice(5):f), byId={...Object.fromEntries(DATA.folders.map((f,i)=>[f,FOLDER[i]])),'no-xbox':'not in our Xbox code'};
 const names=new Map(DATA.names.map(r=>[r[0],r])), results=new Map(DATA.results.map(r=>[r[0],r])), notes=new Map(DATA.notes.map(r=>[r[0],r]));
 const checked=new Set(DATA.checked), REPO='https://github.com/LSC4Team/large-steal-car-4-cpp/blob/';
@@ -132,11 +132,11 @@ const DONE=['matched','steps'], OPEN=['same','changed','new','unclear'], GAME=[.
 for(const k of GAME) share[k]=Math.floor(100*bytes[k]/all);     // whole percents that add up to 100: the largest rests are rounded up
 [...GAME].sort((a,b)=>100*bytes[b]/all%1-100*bytes[a]/all%1).slice(0,100-sum(GAME,share)).forEach(k=>share[k]++);
 const row=(k,n,p,says)=>'<button aria-pressed="false" data-k="'+KIND.indexOf(k)+'"><i class="'+k+'" style="background-color:var(--'+k+')"></i><span>'+LABEL[k]+'</span><span class="n">'+n+'</span><span class="n">'+p+'</span><small>'+(says||MEANS[k])+'</small></button>';
-const total=(t,l,c)=>'<div class="'+c+'"><span>'+t+'</span><span class="n">'+num(sum(l,count))+'</span><span class="n">'+sum(l,share)+'%</span></div>', lines=l=>l.map(k=>row(k,num(count[k]),share[k]+'%')).join('');
+const total=(t,l,c,says)=>'<div class="'+c+'"><span>'+t+'</span><span class="n">'+num(sum(l,count))+'</span><span class="n">'+sum(l,share)+'%</span>'+(says?'<small>'+says+'</small>':'')+'</div>', lines=l=>l.map(k=>row(k,num(count[k]),share[k]+'%')).join('');
 $('big').textContent=sum(DONE,share)+'%';
 $('pct').innerHTML='<b style="color:var(--ink)">'+Math.floor(100*sum(DONE,count)/sum(GAME,count))+'% of its functions</b> · '+num(sum(DONE,count))+' of '+num(sum(GAME,count))+'. The written ones are mostly small.';
 $('mainbar').innerHTML=GAME.map(k=>'<i style="background:var(--'+k+');flex:'+bytes[k]+' 0 0" title="'+LABEL[k]+': '+share[k]+'%"></i>').join(''); $('mainbar').setAttribute('aria-label',GAME.map(k=>LABEL[k]+' '+share[k]+'%').join(', '));
-$('legend').innerHTML='<div class="head"><span></span><span class="n">functions</span><span class="n">of the code</span></div>'+total('Written',DONE,'')+lines(DONE)+total('Still to write',OPEN,'')+lines(OPEN)+total('All of the game\'s code',GAME,'all')
+$('legend').innerHTML='<div class="head"><span></span><span class="n">functions</span><span class="n">of the code</span></div>'+total('Written',DONE,'','readable PC code, in the style of our Xbox code')+lines(DONE)+total('Still to write',OPEN,'','no PC code yet')+lines(OPEN)+total('All of the game\'s code',GAME,'all')
   +row('given',num(count.given),'–','from a library, or made by the compiler: not counted')+row('locked','–','–','copy protection, '+DATA.share.toFixed(1)+'% of the program');
 const J=DATA.jobs.length;
 $('bars').innerHTML=[['Comparing',DATA.read.length,J,'Somebody compares the functions of a job and writes down the result.'],['Writing PC source',...DATA.sources,'A script writes the easy functions. Somebody writes the rest of a file, or some that only PC has, and a program compares them with the game.']].filter(([,n,of],k)=>k||n<of).map(([t,n,of,s])=>
@@ -160,7 +160,7 @@ $('what').insertAdjacentHTML('beforeend',[
   'The Xbox 360 version is finished: all of it is readable C++. Rockstar made <b>the PC version</b> (Steam, 1.2.0.59) from the same code and changed things.',
   'First, readers held our Xbox code beside the PC program, one function at a time. Where both do the same, our code is right for PC too. Where they differ, the reader wrote down what changed: a note, not code. A script matched the tiny functions, and nobody has read those.',
   'Now each file gets written as PC source. It starts from our Xbox code and these notes. A program compiles it with the compiler Rockstar used and compares the result with the game.',
-  '<b>Same steps</b> means: the same calls, numbers and tests, but other registers or another order. It is very likely right, but not proven.',
+  '<b>Same steps</b> means: the same calls, numbers and tests, but in another order or with other registers. It is very likely right, but not proven.',
   '<b>Not written by hand</b> are '+num(count.given)+' functions. '+num(made('leaderboards'))+' are copies: the game has hundreds of leaderboards, and the compiler makes the same few functions again for each. '+num(made('switch cases'))+' are pieces of bigger functions and get written with those. '+num(made('startup')+made('shutdown'))+' set up and clean up variables, the compiler makes them too. '+num(ours.filter(r=>r[1]===2).length)+' are from libraries of Microsoft, NVIDIA and others. For '+num(ours.filter(r=>r.length>2).length)+' of all these only our script says so. No person has checked them, so some can be wrong.',
   'The copy protection locks '+DATA.share.toFixed(1)+'% of the program. No other number on this page counts that part.'].map(t=>'<p>'+t+'</p>').join(''));
 $('foot').textContent='Updated '+DATA.date+'. The comparison is what readers wrote down. It can be wrong.';
